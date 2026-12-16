@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1371" height="730" viewBox="0 0 1371 730" role="img" aria-labelledby="svg-title svg-desc">
+  <title id="svg-title">MCU-IMDE-OpenProject overview</title>
+  <desc id="svg-desc">Every top-level folder in MCU-IMDE-OpenProject is an independent open-source project. The currently available project is AI Camera Hub, a dual-camera USB AI camera for G32S103 EVB. Planned project areas include smart instruments and AI robotics.</desc>
+
+  <rect width="1371" height="730" fill="#ffffff"/>
+
+  <!-- Header -->
+  <rect width="1371" height="96" fill="#000099"/>
+  <text x="685.5" y="46" text-anchor="middle" font-family="Arial, 'Segoe UI', sans-serif" font-size="38" font-weight="700" fill="#ffffff">MCU-IMDE-OpenProject</text>
+  <text x="685.5" y="75" text-anchor="middle" font-family="Arial, 'Segoe UI', sans-serif" font-size="18" fill="#dbe4ff">Independent open-source projects for Ingenic MCUs and IMDE</text>
+
+  <!-- Repository principle -->
+  <rect x="28" y="116" width="1315" height="56" rx="10" fill="#f4f7ff" stroke="#c7d2fe" stroke-width="1.5"/>
+  <text x="685.5" y="152" text-anchor="middle" font-family="Arial, 'Segoe UI', sans-serif" font-size="23" font-weight="700" fill="#001166">One top-level folder = one independent open-source project</text>
+
+  <!-- Current project -->
+  <rect x="28" y="196" width="848" height="438" fill="#ffffff" stroke="#111827" stroke-width="1.4"/>
+  <rect x="28" y="196" width="848" height="50" fill="#000099"/>
+  <text x="52" y="229" font-family="Arial, 'Segoe UI', sans-serif" font-size="23" font-weight="700" fill="#ffffff">Available project · ai-camera-hub/</text>
+
+  <text x="58" y="293" font-family="Arial, 'Segoe UI', sans-serif" font-size="32" font-weight="700" fill="#b00020">AI Camera Hub</text>
+  <text x="58" y="323" font-family="Arial, 'Segoe UI', sans-serif" font-size="18" fill="#4b5563">Dual-camera USB AI camera · Offline voice interaction</text>
+  <rect x="696" y="263" width="152" height="34" rx="17" fill="#eef2ff" stroke="#c7d2fe"/>
+  <text x="772" y="286" text-anchor="middle" font-family="Arial, 'Segoe UI', sans-serif" font-size="15.5" font-weight="700" fill="#1e3a8a">G32S103 EVB</text>
+
+  <!-- Project feature cards -->
+  <rect x="58" y="346" width="368" height="76" rx="10" fill="#fff5f5" stroke="#f2c4c4" stroke-width="1.2"/>
+  <text x="80" y="378" font-family="Arial, 'Segoe UI', sans-serif" font-size="19" font-weight="700" fill="#9f1239">Dual-camera capture</text>
+  <text x="80" y="404" font-family="Arial, 'Segoe UI', sans-serif" font-size="16" fill="#374151">SC035 MIPI + GC0308 DVP</text>
+
+  <rect x="450" y="346" width="396" height="76" rx="10" fill="#f6f2ff" stroke="#d9c9f5" stroke-width="1.2"/>
+  <text x="472" y="378" font-family="Arial, 'Segoe UI', sans-serif" font-size="19" font-weight="700" fill="#5b21b6">On-device AI + OSD</text>
+  <text x="472" y="404" font-family="Arial, 'Segoe UI', sans-serif" font-size="16" fill="#374151">Person / gesture detection · OSD boxes</text>
+
+  <rect x="58" y="438" width="368" height="76" rx="10" fill="#eef6ff" stroke="#bcd5f5" stroke-width="1.2"/>
+  <text x="80" y="470" font-family="Arial, 'Segoe UI', sans-serif" font-size="19" font-weight="700" fill="#1d4ed8">USB video output</text>
+  <text x="80" y="496" font-family="Arial, 'Segoe UI', sans-serif" font-size="16" fill="#374151">MJPEG · 1120 × 640 · UVC</text>
+
+  <rect x="450" y="438" width="396" height="76" rx="10" fill="#eefbf3" stroke="#b9e5ca" stroke-width="1.2"/>
+  <text x="472" y="470" font-family="Arial, 'Segoe UI', sans-serif" font-size="19" font-weight="700" fill="#15803d">Offline TTS</text>
+  <text x="472" y="496" font-family="Arial, 'Segoe UI', sans-serif" font-size="16" fill="#374151">Local voice playback from /data</text>
+
+  <rect x="58" y="538" width="788" height="70" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="80" y="567" font-family="Arial, 'Segoe UI', sans-serif" font-size="17" font-weight="700" fill="#111827">Included in this project folder</text>
+  <text x="80" y="594" font-family="Arial, 'Segoe UI', sans-serif" font-size="16" fill="#374151">Source · Defconfig · NAND layout · Prebuilt Boot &amp; YAFFS2 images</text>
+
+  <!-- Repository model -->
+  <rect x="908" y="196" width="435" height="214" fill="#ffffff" stroke="#111827" stroke-width="1.4"/>
+  <rect x="908" y="196" width="435" height="48" fill="#000099"/>
+  <text x="1125.5" y="228" text-anchor="middle" font-family="Arial, 'Segoe UI', sans-serif" font-size="22" font-weight="700" fill="#ffffff">Repository model</text>
+
+  <circle cx="934" cy="274" r="5" fill="#cc0000"/>
+  <text x="952" y="280" font-family="Arial, 'Segoe UI', sans-serif" font-size="18" font-weight="700" fill="#111827">Independent project folders</text>
+  <text x="952" y="305" font-family="Arial, 'Segoe UI', sans-serif" font-size="15.5" fill="#4b5563">Each folder ships with its own README, source,</text>
+  <text x="952" y="326" font-family="Arial, 'Segoe UI', sans-serif" font-size="15.5" fill="#4b5563">configuration and build workflow.</text>
+
+  <circle cx="934" cy="358" r="5" fill="#6600cc"/>
+  <text x="952" y="364" font-family="Arial, 'Segoe UI', sans-serif" font-size="18" font-weight="700" fill="#111827">Project-specific requirements</text>
+  <text x="952" y="389" font-family="Arial, 'Segoe UI', sans-serif" font-size="15.5" fill="#4b5563">Hardware, SDK and notices stay with the project.</text>
+
+  <!-- Planned areas -->
+  <rect x="908" y="426" width="435" height="208" rx="10" fill="#fafafc" stroke="#6b7280" stroke-width="1.5" stroke-dasharray="8 6"/>
+  <text x="1125.5" y="461" text-anchor="middle" font-family="Arial, 'Segoe UI', sans-serif" font-size="22" font-weight="700" fill="#111827">Planned project areas</text>
+  <text x="1125.5" y="486" text-anchor="middle" font-family="Arial, 'Segoe UI', sans-serif" font-size="15.5" fill="#6b7280">A growing collection of open projects</text>
+
+  <rect x="928" y="503" width="190" height="42" rx="21" fill="#eef2ff" stroke="#c7d2fe"/>
+  <text x="1023" y="530" text-anchor="middle" font-family="Arial, 'Segoe UI', sans-serif" font-size="16.5" font-weight="700" fill="#3730a3">Smart instruments</text>
+
+  <rect x="1134" y="503" width="190" height="42" rx="21" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <text x="1229" y="530" text-anchor="middle" font-family="Arial, 'Segoe UI', sans-serif" font-size="16.5" font-weight="700" fill="#5b21b6">AI robotics</text>
+
+  <rect x="1031" y="556" width="190" height="42" rx="21" fill="#f9fafb" stroke="#d1d5db"/>
+  <text x="1126" y="583" text-anchor="middle" font-family="Arial, 'Segoe UI', sans-serif" font-size="16.5" font-weight="700" fill="#374151">And more...</text>
+
+  <text x="1125.5" y="620" text-anchor="middle" font-family="Arial, 'Segoe UI', sans-serif" font-size="13" fill="#6b7280">Published projects are determined by the repository folders.</text>
+
+  <!-- Workflow -->
+  <rect x="28" y="656" width="1315" height="48" rx="10" fill="#000099"/>
+  <text x="685.5" y="686.5" text-anchor="middle" font-family="Arial, 'Segoe UI', sans-serif" font-size="18" font-weight="600" fill="#ffffff">Browse project folders   <tspan fill="#93c5fd">→</tspan>   Follow the project README   <tspan fill="#93c5fd">→</tspan>   Build, flash &amp; verify</text>
+
+  <rect x="0.75" y="0.75" width="1369.5" height="728.5" fill="none" stroke="#1f2937" stroke-width="1.5"/>
+</svg>

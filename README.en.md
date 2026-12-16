@@ -1,0 +1,53 @@
+<div align="center">
+  <img src="assets/ingenic-logo.png" width="96" alt="Ingenic">
+
+  <h1>MCU-IMDE-OpenProject</h1>
+
+  <p><strong>Ingenic MCU open-source project collection</strong></p>
+  <p>Independent projects · Real-world examples · Open collaboration</p>
+  <p><a href="README.md">简体中文</a> | <strong>English</strong></p>
+
+  <p>
+    <a href="#project-overview">Project overview</a> |
+    <a href="#project-directory">Project directory</a> |
+    <a href="#project-conventions">Project conventions</a> |
+    <a href="#developer-resources">Developer resources</a>
+  </p>
+</div>
+
+---
+
+`MCU-IMDE-OpenProject` is a collection of independent open-source projects built on Ingenic MCUs and IMDE. **Each top-level folder is a self-contained project** with its own documentation, source code, configuration, build instructions, and compliance notices. Browse projects by application area, then follow each project's README to work with [`MCU-IMDE-SDK`](https://github.com/ingenic-official/MCU-IMDE-SDK). The repository will keep expanding into areas such as smart instruments and AI robotics; what is currently included is determined by the actual folders.
+
+## Project overview
+
+[![Ingenic MCU-IMDE-OpenProject overview: one folder is one independent project, featuring AI Camera Hub now and planned areas such as smart instruments and AI robotics](assets/openproject-overview.svg)](assets/openproject-overview.svg)
+
+## Project directory
+
+| Project folder | Application area | Hardware platform | Project contents | Status |
+| --- | --- | --- | --- | --- |
+| [ai-camera-hub](ai-camera-hub/README.md) | AI vision · USB camera | G32S103 EVB | Dual-camera capture, person/gesture detection, OSD boxes, offline TTS, and UVC MJPEG output; includes prebuilt Boot firmware and a data-partition image. | Available |
+
+> The repository will keep adding independent projects. Supported platforms, documentation languages, build methods, and release formats are described in each project's own README. What is published is determined by the top-level folders in the repository.
+
+## Project conventions
+
+- **One folder, one project.** Each top-level folder maintains its own README, source code, configuration, and build and verification instructions.
+- **Artifacts are optional.** A project may include prebuilt firmware, filesystem images, model or resource assets, and host-side tools, with their purpose and limitations described in its README.
+- **Dependencies are explicit.** Each project documents its own hardware platform, required SDK and IMDE configuration, and steps for building and flashing.
+- **Licenses stay with the project.** Read the applicable license, `NOTICE`, and third-party notices in the project folder before using its code or binary assets.
+
+## Developer resources
+
+| Resource | Description |
+| --- | --- |
+| [MCU-IMDE-SDK](https://github.com/ingenic-official/MCU-IMDE-SDK) | Ingenic MCU firmware development kit with board support packages (BSPs), peripheral drivers, middleware, algorithm components, build tools, and application examples. |
+| [MCU-IMDE-Tools-for-vscode](https://github.com/ingenic-official/MCU-IMDE-Tools-for-vscode) | IMDE extension for configuring and building projects in VS Code and inspecting build artifacts. Download it from [Releases](https://github.com/ingenic-official/MCU-IMDE-Tools-for-vscode/releases/latest). |
+| [MCU-series](https://github.com/ingenic-official/MCU-series) | Ingenic MCU series entry point for navigating the firmware SDK, developer tools, and open-source repositories. |
+
+## Official links
+
+- [Ingenic website](https://www.ingenic.com.cn/)
+- [Ingenic forum](https://forum.ingenic.com/)
+- [Ingenic Workbench](https://www.ingenic.com.cn/workbench/)

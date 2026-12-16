@@ -1,2 +1,53 @@
-# MCU-IMDE-OpenProject
-MCU-IMDE-OpenProject
+<div align="center">
+  <img src="assets/ingenic-logo.png" width="96" alt="君正 Ingenic">
+
+  <h1>MCU-IMDE-OpenProject</h1>
+
+  <p><strong>君正 MCU 开源项目合集</strong></p>
+  <p>独立项目 · 场景示例 · 开放共建</p>
+  <p><strong>简体中文</strong> | <a href="README.en.md">English</a></p>
+
+  <p>
+    <a href="#项目总览">项目总览</a> |
+    <a href="#项目目录">项目目录</a> |
+    <a href="#目录约定">目录约定</a> |
+    <a href="#开发资源">开发资源</a>
+  </p>
+</div>
+
+---
+
+`MCU-IMDE-OpenProject` 汇集基于君正 MCU 和 IMDE 的独立开源项目。**每个一级目录就是一个完整项目**，各自维护说明文档、源码、配置、构建方式和合规声明。你可以按应用场景浏览项目，也可以按项目 README 的说明与 [`MCU-IMDE-SDK`](https://github.com/ingenic-official/MCU-IMDE-SDK) 配合构建。仓库将持续扩展，覆盖智能仪表、AI 机器人等更多方向；具体已收录项目以实际目录为准。
+
+## 项目总览
+
+[![君正 MCU-IMDE-OpenProject 项目总览：一个目录对应一个独立项目，当前包含 AI Camera Hub，后续面向智能仪表、AI 机器人等方向](assets/openproject-overview.svg)](assets/openproject-overview.svg)
+
+## 项目目录
+
+| 项目目录 | 应用方向 | 硬件平台 | 项目内容 | 状态 |
+| --- | --- | --- | --- | --- |
+| [ai-camera-hub](ai-camera-hub/README.md) | AI 视觉 · USB 摄像机 | G32S103 EVB | 双摄采集、人物/手势识别、OSD 检测框、离线 TTS 和 UVC MJPEG 输出；提供预编译 Boot 固件及数据分区镜像。 | 已收录 |
+
+> 仓库会持续新增独立项目。各项目的支持平台、文档语言、构建方式和发布形式由项目自身 README 说明；是否已收录以仓库中的一级目录为准。
+
+## 目录约定
+
+- **一个目录，一个项目**：每个一级目录独立维护 README、源码、配置，以及构建和验证说明。
+- **按需提供产物**：项目可附带预编译固件、文件系统镜像、模型或资源文件，以及主机侧工具，并在自身 README 中说明用途与限制。
+- **依赖说明清晰**：每个项目单独说明硬件平台、SDK 与 IMDE 配置要求，以及构建、烧录步骤。
+- **许可证随项目存放**：使用项目代码或二进制资源前，请阅读项目目录中的许可证、`NOTICE` 和第三方声明。
+
+## 开发资源
+
+| 资源 | 说明 |
+| --- | --- |
+| [MCU-IMDE-SDK](https://github.com/ingenic-official/MCU-IMDE-SDK) | 君正 MCU 固件开发套件，包含板级支持包（BSP）、外设驱动、中间件、算法组件、构建工具和应用示例。 |
+| [MCU-IMDE-Tools-for-vscode](https://github.com/ingenic-official/MCU-IMDE-Tools-for-vscode) | IMDE 的 VS Code 扩展，支持工程配置、构建和产物分析。可从 [Releases](https://github.com/ingenic-official/MCU-IMDE-Tools-for-vscode/releases/latest) 下载。 |
+| [MCU-series](https://github.com/ingenic-official/MCU-series) | 君正 MCU 系列总入口，查看固件 SDK、开发工具和开源仓库的整体导航。 |
+
+## 官方链接
+
+- [君正官网](https://www.ingenic.com.cn/)
+- [君正论坛](https://forum.ingenic.com/)
+- [君正 Workbench](https://www.ingenic.com.cn/workbench/)
