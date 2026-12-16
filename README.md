@@ -10,6 +10,7 @@
   <p>
     <a href="#项目总览">项目总览</a> |
     <a href="#项目目录">项目目录</a> |
+    <a href="#固件发布">固件发布</a> |
     <a href="#目录约定">目录约定</a> |
     <a href="#许可证与声明">许可证与声明</a> |
     <a href="#开发资源">开发资源</a>
@@ -31,6 +32,14 @@
 | [ai-camera-hub](ai-camera-hub/README.md) | AI 视觉 · USB 摄像机 | G32S103 EVB | 双摄采集、人物/手势识别、OSD 检测框、离线 TTS 和 UVC MJPEG 输出；提供预编译 Boot 固件及数据分区镜像。 | 已收录 |
 
 > 仓库会持续新增独立项目。各项目的支持平台、文档语言、构建方式和发布形式由项目自身 README 说明；是否已收录以仓库中的一级目录为准。
+
+## 固件发布
+
+各项目通过独立的 GitHub Release 发布可直接烧录的固件，标签采用 `<project>-v<version>` 格式。每次发布都应在 Release 正文和固件包清单中列明目标板卡、SoC、**PSRAM 与 SRAM 需求**、存储与分区布局、固件文件、烧录偏移、校验值、烧录步骤和验证方法，并遵守项目自身的许可证与声明。
+
+| 项目 | 目标版本 | 状态 | 发布入口 |
+| --- | --- | --- | --- |
+| [ai-camera-hub](ai-camera-hub/README.md) | `ai-camera-hub-v1.0.0` | 草稿：固件包已上传，待补充 PSRAM / SRAM 需求 | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
 
 ## 目录约定
 

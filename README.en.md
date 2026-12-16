@@ -10,6 +10,7 @@
   <p>
     <a href="#project-overview">Project overview</a> |
     <a href="#project-directory">Project directory</a> |
+    <a href="#firmware-releases">Firmware releases</a> |
     <a href="#project-conventions">Project conventions</a> |
     <a href="#licenses-and-notices">Licenses and notices</a> |
     <a href="#developer-resources">Developer resources</a>
@@ -31,6 +32,14 @@
 | [ai-camera-hub](ai-camera-hub/README.md) | AI vision · USB camera | G32S103 EVB | Dual-camera capture, person/gesture detection, OSD boxes, offline TTS, and UVC MJPEG output; includes prebuilt Boot firmware and a data-partition image. | Available |
 
 > The repository will keep adding independent projects. Supported platforms, documentation languages, build methods, and release formats are described in each project's own README. What is published is determined by the top-level folders in the repository.
+
+## Firmware releases
+
+Each project publishes flash-ready firmware through its own GitHub Release, using tags in the `<project>-v<version>` format. Every release and firmware manifest must state the target board, SoC, **PSRAM and SRAM requirements**, storage and partition layout, firmware files, flash offsets, checksums, flashing steps, verification method, and the project's applicable licenses and notices.
+
+| Project | Target version | Status | Release entry |
+| --- | --- | --- | --- |
+| [ai-camera-hub](ai-camera-hub/README.md) | `ai-camera-hub-v1.0.0` | Draft: firmware assets uploaded; PSRAM / SRAM requirements pending | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
 
 ## Project conventions
 
