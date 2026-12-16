@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "kconfig": "ai-camera-hub/Kconfig",
+  "defconfigRoots": [
+    "ai-camera-hub/config"
+  ]
+}
