@@ -1,0 +1,22 @@
+osource "components/Kconfig"
+
+menu "AI Camera Hub"
+
+choice AI_CAMERA_HUB_TARGET
+    prompt "AI Camera Hub build target"
+    default AI_CAMERA_HUB_G32S103_OPENGESTURECAM
+
+config AI_CAMERA_HUB_G32S103_OPENGESTURECAM
+    bool "G32S103 OpenGestureCam"
+    depends on BOARD_G32S103_EVB
+    help
+      Dual-camera UVC camera with person/gesture detection, OSD boxes,
+      and offline TTS playback on the G32S103 EVB.
+
+endchoice
+
+config AI_CAMERA_HUB
+    bool
+    default y if AI_CAMERA_HUB_G32S103_OPENGESTURECAM
+
+endmenu
