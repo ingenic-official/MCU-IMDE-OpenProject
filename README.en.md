@@ -39,7 +39,7 @@ Each project publishes flash-ready firmware through its own GitHub Release, usin
 
 | Project | Target version | Status | Release entry |
 | --- | --- | --- | --- |
-| [ai-camera-hub](ai-camera-hub/README.md) | `ai-camera-hub-v1.0.0` | Draft: firmware assets uploaded; PSRAM / SRAM requirements pending | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
+| [ai-camera-hub](ai-camera-hub/README.md) | `ai-camera-hub-v1.0.0` | Published: firmware assets uploaded; PSRAM / SRAM requirements pending | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
 
 ## Project conventions
 

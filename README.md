@@ -39,7 +39,7 @@
 
 | 项目 | 目标版本 | 状态 | 发布入口 |
 | --- | --- | --- | --- |
-| [ai-camera-hub](ai-camera-hub/README.md) | `ai-camera-hub-v1.0.0` | 草稿：固件包已上传，待补充 PSRAM / SRAM 需求 | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
+| [ai-camera-hub](ai-camera-hub/README.md) | `ai-camera-hub-v1.0.0` | 已发布：固件包已上传，PSRAM / SRAM 需求待补充 | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
 
 ## 目录约定
 
