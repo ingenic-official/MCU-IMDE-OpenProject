@@ -11,6 +11,7 @@
     <a href="#project-overview">Project overview</a> |
     <a href="#project-directory">Project directory</a> |
     <a href="#project-conventions">Project conventions</a> |
+    <a href="#licenses-and-notices">Licenses and notices</a> |
     <a href="#developer-resources">Developer resources</a>
   </p>
 </div>
@@ -36,7 +37,17 @@
 - **One folder, one project.** Each top-level folder maintains its own README, source code, configuration, and build and verification instructions.
 - **Artifacts are optional.** A project may include prebuilt firmware, filesystem images, model or resource assets, and host-side tools, with their purpose and limitations described in its README.
 - **Dependencies are explicit.** Each project documents its own hardware platform, required SDK and IMDE configuration, and steps for building and flashing.
-- **Licenses stay with the project.** Read the applicable license, `NOTICE`, and third-party notices in the project folder before using its code or binary assets.
+- **Licenses stay with the project.** Each project maintains its own license, `NOTICE`, and third-party notices. See [Licenses and notices](#licenses-and-notices).
+
+## Licenses and notices
+
+This repository is a collection of independent projects and **does not have a repository-wide license**. The licenses and notices in each project folder govern that project's source code, configuration, documentation, prebuilt firmware, models, assets, and related materials. Materials are not open-source licensed merely because they appear in this repository unless a project provides a license or otherwise grants explicit permission. Read the applicable compliance files before use.
+
+For example, [ai-camera-hub](ai-camera-hub/README.md) includes:
+
+- [`LICENSE`](ai-camera-hub/LICENSE): Apache License 2.0, covering the project's original source code, configuration, and documentation.
+- [`NOTICE`](ai-camera-hub/NOTICE): Copyright and attribution notice.
+- [`THIRD_PARTY_NOTICES.md`](ai-camera-hub/THIRD_PARTY_NOTICES.md): Third-party components, together with models, TTS, and voice resources that are outside the project's Apache-2.0 license scope.
 
 ## Developer resources
 
