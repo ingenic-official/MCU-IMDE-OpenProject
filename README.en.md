@@ -23,13 +23,14 @@
 
 ## Project overview
 
-[![Ingenic MCU-IMDE-OpenProject overview: one folder is one independent project, featuring AI Camera Hub now and planned areas such as smart instruments and AI robotics](assets/openproject-overview.svg)](assets/openproject-overview.svg)
+[![Ingenic MCU-IMDE-OpenProject overview: one folder is one independent project, covering AI vision, smart instruments, and related applications](assets/openproject-overview.svg)](assets/openproject-overview.svg)
 
 ## Project directory
 
 | Project folder | Application area | Hardware platform | Project contents | Status |
 | --- | --- | --- | --- | --- |
 | [ai-camera-hub](ai-camera-hub/README.md) | AI vision · USB camera | G32S103 EVB | Dual-camera capture, person/gesture detection, OSD boxes, offline TTS, and UVC MJPEG output; includes prebuilt Boot firmware and a data-partition image. | Available |
+| [smart-two-wheeler-cockpit](smart-two-wheeler-cockpit/README.md) | Smart mobility · Two-wheeler instrument | G32S105 EVB | ARGB8888 LVGL 9 instrument, V0/V1 telemetry, Bluetooth A2DP/AVRCP media control, MPU6050 turn detection, audio effects, and optional SD resources. | v0.9.0 |
 
 > The repository will keep adding independent projects. Supported platforms, documentation languages, build methods, and release formats are described in each project's own README. What is published is determined by the top-level folders in the repository.
 
@@ -40,6 +41,7 @@ Each project publishes flash-ready firmware through its own GitHub Release, usin
 | Project | Target version | Status | Release entry |
 | --- | --- | --- | --- |
 | [ai-camera-hub](ai-camera-hub/README.md) | `ai-camera-hub-v1.0.0` | Published: firmware assets uploaded; PSRAM / SRAM requirements pending | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
+| [smart-two-wheeler-cockpit](smart-two-wheeler-cockpit/README.md) | `smart-two-wheeler-cockpit-v0.9.0` | Available: source, SPL, build entry points, and release manifest included; flashable firmware pending SDK build | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
 
 ## Project conventions
 

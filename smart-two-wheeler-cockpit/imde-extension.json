@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "kconfig": "smart-two-wheeler-cockpit/Kconfig",
+  "defconfigRoots": [
+    "smart-two-wheeler-cockpit/config"
+  ]
+}

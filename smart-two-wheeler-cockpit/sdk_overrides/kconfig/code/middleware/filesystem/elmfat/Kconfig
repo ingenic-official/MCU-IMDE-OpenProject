@@ -1,0 +1,138 @@
+config DFS_ELMFAT
+    bool "ELM FatFs backend"
+    default n
+    select THIRD_PARTY_FATFS
+    help
+      Enable the DFS backend that mounts FatFs volumes on NOR partitions,
+      RAM disks and MSC block devices such as SD cards.
+
+if DFS_ELMFAT
+
+choice DFS_ROOT_DEVICE
+    prompt "Root file system device"
+    default DFS_ROOT_DEVICE_RAMDISK
+
+config DFS_ROOT_DEVICE_RAMDISK
+    bool "Ramdisk"
+    help
+      Allocate a RAM disk and mount it as the root directory. Fixed
+      partitions are then mounted below it.
+
+config DFS_ROOT_DEVICE_FLASH
+    bool "Flash partition (legacy rootfs)"
+    depends on MIDDLEWARE_SFC_NOR
+    help
+      Mount the flash partition named "rootfs" as the root directory,
+      compatible with legacy partition layouts. NOR partitions are
+      registered automatically from the Burner parameter block.
+
+config DFS_ROOT_DEVICE_STUB
+    bool "Root stub (no RAM disk)"
+    help
+      Use the existing in-memory directory-only root backend. This keeps
+      removable filesystems such as SD cards mountable without allocating a
+      RAM disk or embedding a NOR rootfs.
+
+endchoice
+
+config DFS_ELM_MAX_SECTOR_SIZE
+    int "Max FatFs sector size in bytes"
+    range 512 32768
+    default 8192
+    help
+      Largest sector size (FF_MAX_SS) accepted by FatFs. Set it to the
+      erase block size of the largest NOR partition used as an elmfat
+      volume: 4096 for 4K-block parts, 32768 for 32K-block parts. Larger
+      values enlarge the FatFs per-file sector buffer.
+
+config DFS_ELM_VOLUMES
+    int "Maximum simultaneously mounted FatFs volumes"
+    range 1 10
+    default 8
+    help
+      Number of logical FatFs volumes that can be mounted at the same
+      time. It must be at least the number of concurrently mounted FAT
+      partitions, including every enabled DFS_ELMFAT_MOUNT_PARTITIONn.
+      The default of 8 covers all startup mount slots (0 through 7).
+      Each unused volume still reserves a static FATFS object, so memory
+      constrained projects should set this to the exact number of
+      concurrently mounted partitions.
+
+config DFS_ELMFAT_MOUNT_PARTITION0
+    bool "Mount partition 0 at startup"
+    default n
+    help
+      Mount the elmfat partition named by DFS_ELMFAT_MOUNT_PARTITION0_NAME
+      during file system initialization. The partition must be registered
+      as a block device with the same name and is mounted at /<name>.
+
+config DFS_ELMFAT_MOUNT_PARTITION0_NAME
+    string "Partition 0 device name"
+    depends on DFS_ELMFAT_MOUNT_PARTITION0
+    default ""
+
+
+config DFS_ELMFAT_MOUNT_PARTITION1
+    bool "Mount partition 1 at startup"
+    default n
+
+config DFS_ELMFAT_MOUNT_PARTITION1_NAME
+    string "Partition 1 device name"
+    depends on DFS_ELMFAT_MOUNT_PARTITION1
+    default ""
+
+config DFS_ELMFAT_MOUNT_PARTITION2
+    bool "Mount partition 2 at startup"
+    default n
+
+config DFS_ELMFAT_MOUNT_PARTITION2_NAME
+    string "Partition 2 device name"
+    depends on DFS_ELMFAT_MOUNT_PARTITION2
+    default ""
+
+config DFS_ELMFAT_MOUNT_PARTITION3
+    bool "Mount partition 3 at startup"
+    default n
+
+config DFS_ELMFAT_MOUNT_PARTITION3_NAME
+    string "Partition 3 device name"
+    depends on DFS_ELMFAT_MOUNT_PARTITION3
+    default ""
+
+config DFS_ELMFAT_MOUNT_PARTITION4
+    bool "Mount partition 4 at startup"
+    default n
+
+config DFS_ELMFAT_MOUNT_PARTITION4_NAME
+    string "Partition 4 device name"
+    depends on DFS_ELMFAT_MOUNT_PARTITION4
+    default ""
+
+config DFS_ELMFAT_MOUNT_PARTITION5
+    bool "Mount partition 5 at startup"
+    default n
+
+config DFS_ELMFAT_MOUNT_PARTITION5_NAME
+    string "Partition 5 device name"
+    depends on DFS_ELMFAT_MOUNT_PARTITION5
+    default ""
+
+config DFS_ELMFAT_MOUNT_PARTITION6
+    bool "Mount partition 6 at startup"
+    default n
+
+config DFS_ELMFAT_MOUNT_PARTITION6_NAME
+    string "Partition 6 device name"
+    depends on DFS_ELMFAT_MOUNT_PARTITION6
+    default ""
+
+config DFS_ELMFAT_MOUNT_PARTITION7
+    bool "Mount partition 7 at startup"
+    default n
+
+config DFS_ELMFAT_MOUNT_PARTITION7_NAME
+    string "Partition 7 device name"
+    depends on DFS_ELMFAT_MOUNT_PARTITION7
+    default ""
+
+endif
