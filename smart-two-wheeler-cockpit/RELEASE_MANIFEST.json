@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "project": "smart-two-wheeler-cockpit",
+  "version": "0.9.0",
+  "target": {
+    "soc": "G32S10",
+    "board": "G32S105 EVB V1.1",
+    "psram": "W958D6N 32 MiB",
+    "display": "FW070TFT-V40M12 1024x600 MIPI DSI",
+    "storage": "F35SQA001G SFC NAND; optional FAT32 microSD"
+  },
+  "sdk": {
+    "baseline": "MCU-IMDE-SDK G32S10 / LVGL 9.5; verify against the SDK checkout",
+    "required": [
+      "G32S105 EVB BSP",
+      "DPU/DSI/I2D/JPEGD/MSC drivers",
+      "LVGL 9.5",
+      "IMAF and BT components"
+    ]
+  },
+  "artifacts": {
+    "repository": "source",
+    "release": "build on the matching SDK; upload flashable images through the project release process",
+    "source_spl": "spl/g32s105-evb-sfcnand-w958d6n-1080m.bin"
+  },
+  "build": {
+    "entry": "smart-two-wheeler-cockpit/tools/build.sh",
+    "dual_core": "build_dual.sh"
+  }
+}

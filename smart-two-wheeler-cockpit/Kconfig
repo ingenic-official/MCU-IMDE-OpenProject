@@ -1,0 +1,13 @@
+osource "components/Kconfig"
+
+menu "Smart Two-Wheeler Cockpit"
+
+config SMART_TWO_WHEELER_COCKPIT
+    bool "Smart Two-Wheeler Cockpit"
+    default y
+    help
+      G32S105 digital instrument cockpit with vehicle telemetry,
+      LVGL dashboard, Bluetooth media, audio effects, and optional SD
+      resources.
+
+endmenu

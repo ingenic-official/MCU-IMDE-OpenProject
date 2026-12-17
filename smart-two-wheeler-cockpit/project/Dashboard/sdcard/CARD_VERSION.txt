@@ -1,0 +1,7 @@
+IMSPEED SD RESOURCE PACK
+version=2
+generated=2026-12-15
+filesystem=FAT32
+root_contents=RAS
+theme-default=ARGB8888 1024x600 LVGL9 red-motif-2026-12
+icons=36x36 PNG preview and interchange assets

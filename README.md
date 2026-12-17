@@ -23,13 +23,14 @@
 
 ## 项目总览
 
-[![君正 MCU-IMDE-OpenProject 项目总览：一个目录对应一个独立项目，当前包含 AI Camera Hub，后续面向智能仪表、AI 机器人等方向](assets/openproject-overview.svg)](assets/openproject-overview.svg)
+[![君正 MCU-IMDE-OpenProject 项目总览：一个目录对应一个独立项目，覆盖 AI 视觉、智能仪表等方向](assets/openproject-overview.svg)](assets/openproject-overview.svg)
 
 ## 项目目录
 
 | 项目目录 | 应用方向 | 硬件平台 | 项目内容 | 状态 |
 | --- | --- | --- | --- | --- |
 | [ai-camera-hub](ai-camera-hub/README.md) | AI 视觉 · USB 摄像机 | G32S103 EVB | 双摄采集、人物/手势识别、OSD 检测框、离线 TTS 和 UVC MJPEG 输出；提供预编译 Boot 固件及数据分区镜像。 | 已收录 |
+| [smart-two-wheeler-cockpit](smart-two-wheeler-cockpit/README.md) | 智能出行 · 两轮车仪表 | G32S105 EVB | ARGB8888 LVGL 9 仪表、V0/V1 遥测、Bluetooth A2DP/AVRCP 音乐控制、MPU6050 转向检测、音效和可选 SD 资源。 | v0.9.0 |
 
 > 仓库会持续新增独立项目。各项目的支持平台、文档语言、构建方式和发布形式由项目自身 README 说明；是否已收录以仓库中的一级目录为准。
 
@@ -40,6 +41,7 @@
 | 项目 | 目标版本 | 状态 | 发布入口 |
 | --- | --- | --- | --- |
 | [ai-camera-hub](ai-camera-hub/README.md) | `ai-camera-hub-v1.0.0` | 已发布：固件包已上传，PSRAM / SRAM 需求待补充 | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
+| [smart-two-wheeler-cockpit](smart-two-wheeler-cockpit/README.md) | `smart-two-wheeler-cockpit-v0.9.0` | 已收录：源码、SPL、构建入口和发布清单已准备；整机固件待 SDK 构建后上传 | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
 
 ## 目录约定
 
