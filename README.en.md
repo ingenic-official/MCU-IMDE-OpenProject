@@ -41,7 +41,7 @@ Each project publishes flash-ready firmware through its own GitHub Release, usin
 | Project | Target version | Status | Release entry |
 | --- | --- | --- | --- |
 | [ai-camera-hub](ai-camera-hub/README.md) | `ai-camera-hub-v1.0.0` | Published: firmware assets uploaded; PSRAM / SRAM requirements pending | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
-| [smart-two-wheeler-cockpit](smart-two-wheeler-cockpit/README.md) | `smart-two-wheeler-cockpit-v0.9.0` | Available: source, SPL, build entry points, and release manifest included; flashable firmware pending SDK build | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
+| [smart-two-wheeler-cockpit](smart-two-wheeler-cockpit/README.md) | `smart-two-wheeler-cockpit-v0.9.0` | Published: pre-release firmware package uploaded (`spl_with_zero.bin` + debug files); PSRAM 32 MiB, SRAM pending | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
 
 ## Project conventions
 

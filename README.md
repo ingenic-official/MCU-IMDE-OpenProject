@@ -41,7 +41,7 @@
 | 项目 | 目标版本 | 状态 | 发布入口 |
 | --- | --- | --- | --- |
 | [ai-camera-hub](ai-camera-hub/README.md) | `ai-camera-hub-v1.0.0` | 已发布：固件包已上传，PSRAM / SRAM 需求待补充 | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
-| [smart-two-wheeler-cockpit](smart-two-wheeler-cockpit/README.md) | `smart-two-wheeler-cockpit-v0.9.0` | 已收录：源码、SPL、构建入口和发布清单已准备；整机固件待 SDK 构建后上传 | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
+| [smart-two-wheeler-cockpit](smart-two-wheeler-cockpit/README.md) | `smart-two-wheeler-cockpit-v0.9.0` | 已发布：预发布固件包已上传（`spl_with_zero.bin` + 调试文件）；PSRAM 32 MiB，SRAM 待补充 | [Releases](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases) |
 
 ## 目录约定
 
