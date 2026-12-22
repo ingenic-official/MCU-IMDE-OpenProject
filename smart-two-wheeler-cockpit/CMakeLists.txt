@@ -5,6 +5,9 @@ if(G32S105_BT_DISABLE)
         G32S105_BT_DISABLE=1)
 endif()
 
+option(G32S105_AI_SERVICES
+    "Build and start the shared-TNPU palm-presence service" ON)
+
 # SDK source/header replacements are shared by V0 and V1 targets. The file
 # conditionally selects only the replacements valid for the active core.
 include("${CMAKE_CURRENT_LIST_DIR}/sdk_overrides.cmake")
@@ -20,44 +23,39 @@ if(CONFIG_BUILD_CORE_V1)
     endif()
 
     target_sources(${SDK_FIRMWARE_TARGET} PRIVATE
-        "${CMAKE_CURRENT_LIST_DIR}/main.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/dashboard_speaker.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/dashboard_audio_service.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/dashboard_diag.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/dashboard_link.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/ldash_dashboard.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/dashboard_theme_sd.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/dashboard_bg_1024x600_argb8888.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/ldash_glow_left_a8.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/ldash_glow_right_a8.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/needle_user_cropped.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/temp_digits_a8.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/ldash_status_icons_a8.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/ldash_warning_masks_a8.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/ldash_christmas_masks_a8.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/media_font_14.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/media_font_20.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/media_icons_a8.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/media_cover_placeholder.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/media_ui_12.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/media_ui_14.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/media_ui_20.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/hack_17.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/hack_34.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/hack_72.c")
+        "${CMAKE_CURRENT_LIST_DIR}/src/main.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_speaker.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_audio_service.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_diag.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_data_paths.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_power_service.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_command_service.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_link.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/ui/ldash_dashboard.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/ui/ldash_assets.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/ui/media_spectrum.c")
 
     target_include_directories(${SDK_FIRMWARE_TARGET} PRIVATE
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/include"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src"
-        "${CMAKE_CURRENT_LIST_DIR}/platform")
+        "${CMAKE_CURRENT_LIST_DIR}"
+        "${CMAKE_CURRENT_LIST_DIR}/include"
+        "${CMAKE_CURRENT_LIST_DIR}/src/ui"
+        "${CMAKE_CURRENT_LIST_DIR}/src/platform")
     target_compile_options(${SDK_FIRMWARE_TARGET} PRIVATE
         -Wdouble-promotion)
+    if(G32S105_AI_SERVICES)
+        target_sources(${SDK_FIRMWARE_TARGET} PRIVATE
+            "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_tnpu_manager.c"
+            "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_palm_service.c")
+        target_compile_definitions(${SDK_FIRMWARE_TARGET} PRIVATE
+            DASHBOARD_HAS_AI_SERVICES=1
+            DASHBOARD_HAS_PALM_SERVICE=1)
+    endif()
+
 
     if(CONFIG_WIRELESS_SKW6621_BT AND NOT G32S105_BT_DISABLE)
         target_sources(${SDK_FIRMWARE_TARGET} PRIVATE
-            "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/dashboard_bt_media_service.c"
-            "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/dashboard_bt_audio_sink.c")
+            "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_bt_media_service.c"
+            "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_bt_audio_sink.c")
         target_include_directories(${SDK_FIRMWARE_TARGET} PRIVATE
             "${SDK_ROOT}/components/bt/include"
             "${SDK_ROOT}/code/middleware/net/net_adapter/wireless/bt"
@@ -67,13 +65,17 @@ endif()
 
 if(CONFIG_BUILD_CORE_V0 AND TARGET ${SDK_V0_IMAGE_TARGET})
     target_sources(${SDK_V0_IMAGE_TARGET} PRIVATE
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/dashboard_link.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/dashboard_mpu6050.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/dashboard_mpu_motion.c")
+        "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_link.c")
+    if(CONFIG_DRIVER_GPIO_I2C)
+        target_sources(${SDK_V0_IMAGE_TARGET} PRIVATE
+            "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_mpu6050.c"
+            "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_mpu_motion.c")
+    endif()
     target_include_directories(${SDK_V0_IMAGE_TARGET} PRIVATE
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard")
+        "${CMAKE_CURRENT_LIST_DIR}/include"
+        "${CMAKE_CURRENT_LIST_DIR}/src/app")
     set(SDK_V0_APP_SOURCE
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/dashboard_link_v0_main.c")
+        "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_link_v0_main.c")
 endif()
 
 # The following sources and linker options belong to the V1 display image.
@@ -107,7 +109,7 @@ if(G32S105_LVGL_I2D)
             "G32S105_I2D_OUTSTANDING_LIMIT must be an integer from 1 to 255")
     endif()
     target_sources(${SDK_FIRMWARE_TARGET} PRIVATE
-        "${CMAKE_CURRENT_LIST_DIR}/platform/lv_port_i2d.c")
+        "${CMAKE_CURRENT_LIST_DIR}/src/platform/lv_port_i2d.c")
     target_compile_definitions(${SDK_FIRMWARE_TARGET} PRIVATE
         G32S105_LVGL_I2D=1
         G32S105_I2D_OUTSTANDING_LIMIT=${_g32s105_i2d_outstanding}
@@ -156,9 +158,7 @@ function(g32s105_get_lvgl_sources source_list selected_out)
 
     foreach(_source IN LISTS _g32s105_sources)
         if(_source MATCHES
-           "(^|/)(code/third_party/lvgl9|code/middleware/lvgl|smart-two-wheeler-cockpit/(platform|project/Dashboard))/.*\\.c$" AND
-           NOT _source MATCHES
-           "(^|/)(dashboard_bg_1024x600_argb8888|ldash_glow_left_a8|ldash_glow_right_a8|needle_user_cropped|temp_digits_a8|ldash_status_icons_a8|hack_(34|72))\\.c$")
+           "(^|/)(code/third_party/lvgl9|code/middleware/lvgl|smart-two-wheeler-cockpit/(src/(app|ui|platform)))/.*\\.c$")
             list(APPEND _g32s105_selected "${_source}")
         endif()
     endforeach()
@@ -171,40 +171,131 @@ function(g32s105_get_lvgl_sources source_list selected_out)
     set(${selected_out} "${_g32s105_selected}" PARENT_SCOPE)
 endfunction()
 
-option(G32S105_SD_RESOURCE_STORAGE
-    "Enable optional microSD cold storage for themes and diagnostics" ON)
-if(G32S105_SD_RESOURCE_STORAGE)
-    if(NOT CONFIG_DRIVER_MSC OR NOT CONFIG_MIDDLEWARE_MSC OR
-       NOT CONFIG_DFS OR NOT CONFIG_DFS_ELMFAT)
+option(G32S105_FS_DATA_STORAGE
+    "Enable filesystem-backed /data resources for themes, splash and audio" ON)
+if(G32S105_FS_DATA_STORAGE)
+    if(NOT CONFIG_DFS OR NOT CONFIG_DFS_YAFFS OR
+       NOT CONFIG_MIDDLEWARE_SFC_NAND)
         message(FATAL_ERROR
-            "G32S105_SD_RESOURCE_STORAGE requires MSC and ElmFat")
+            "G32S105_FS_DATA_STORAGE requires DFS YAFFS2 on SFC NAND")
     endif()
     target_sources(${SDK_FIRMWARE_TARGET} PRIVATE
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/dashboard_sd.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/dashboard_fs_sd.c"
-        "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/dashboard_splash.c")
-    message(STATUS "G32S105 SD resource storage and LVGL filesystem enabled")
+        "${CMAKE_CURRENT_LIST_DIR}/src/app/dashboard_splash.c")
+    message(STATUS "G32S105 /data resource filesystem enabled")
 endif()
-
 target_compile_definitions(${SDK_FIRMWARE_TARGET} PRIVATE
-    G32S105_SD_RESOURCE_STORAGE=$<BOOL:${G32S105_SD_RESOURCE_STORAGE}>)
+    G32S105_FS_DATA_STORAGE=$<BOOL:${G32S105_FS_DATA_STORAGE}>)
+
+# Runtime resources are split along the same contract as the SDK app
+# workflow: read-only UI and audio payloads live on fs, while mutable
+# configuration and writable runtime directories live on data.
+set(_dashboard_data_root "${CMAKE_CURRENT_LIST_DIR}/data")
+file(GLOB_RECURSE _dashboard_data_sources CONFIGURE_DEPENDS
+    LIST_DIRECTORIES false
+    "${_dashboard_data_root}/*")
+set(_dashboard_fs_stage "${CMAKE_BINARY_DIR}/fs_image")
+set(_dashboard_fs_image "${CMAKE_BINARY_DIR}/artifacts/fs.yaffs2")
+set(_dashboard_data_stage "${CMAKE_BINARY_DIR}/data_image")
+set(_dashboard_data_image "${CMAKE_BINARY_DIR}/artifacts/data.yaffs2")
+set(_dashboard_sdk_palm_model
+    "${SDK_ROOT}/components/algorithm/g32s10/TNPU/multi_obj_det/model/s10_multi_person_ges_reid.mgk")
+function(g32s105_require_runtime_file path description)
+    if(NOT EXISTS "${path}" OR IS_DIRECTORY "${path}")
+        message(FATAL_ERROR
+            "G32S105 ${description} is missing: ${path}")
+    endif()
+    file(SIZE "${path}" _g32s105_runtime_file_size)
+    if(_g32s105_runtime_file_size EQUAL 0)
+        message(FATAL_ERROR
+            "G32S105 ${description} is empty: ${path}")
+    endif()
+endfunction()
+g32s105_require_runtime_file(
+    "${_dashboard_data_root}/config/bt_config.json"
+    "first-boot Bluetooth configuration")
+if(G32S105_AI_SERVICES)
+    g32s105_require_runtime_file(
+        "${_dashboard_sdk_palm_model}"
+        "palm/gesture detection model")
+endif()
+set(_dashboard_imde_python "${SDK_ROOT}/tools/imde/imde.py")
+set(_dashboard_imde_cmake_cache "${CMAKE_BINARY_DIR}/CMakeCache.txt")
+set(_dashboard_imde_extension
+    "${CMAKE_CURRENT_LIST_DIR}/imde-extension.json")
+add_custom_command(
+    OUTPUT "${_dashboard_fs_image}"
+    COMMAND "${CMAKE_COMMAND}" -E remove_directory
+            "${_dashboard_fs_stage}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory
+            "${_dashboard_fs_stage}/RAS"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory
+            "${_dashboard_fs_stage}/models"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+            "${_dashboard_data_root}/RAS"
+            "${_dashboard_fs_stage}/RAS"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${_dashboard_data_root}/CARD_VERSION.txt"
+            "${_dashboard_fs_stage}/CARD_VERSION.txt"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${_dashboard_data_root}/SHA256SUMS.txt"
+            "${_dashboard_fs_stage}/SHA256SUMS.txt"
+    COMMAND "${CMAKE_COMMAND}" -E copy
+            "${_dashboard_sdk_palm_model}"
+            "${_dashboard_fs_stage}/models/s10_multi_person_ges_reid.mgk"
+    COMMAND "${Python3_EXECUTABLE}" -B "${_dashboard_imde_python}"
+            --extension "${_dashboard_imde_extension}"
+            --build-dir "${CMAKE_BINARY_DIR}"
+            --no-preset
+            fs build --type yaffs2
+            --source "${_dashboard_fs_stage}"
+            --output "${_dashboard_fs_image}"
+            --page-size 2048 --force
+    DEPENDS
+        ${_dashboard_data_sources}
+        "${_dashboard_sdk_palm_model}"
+        "${_dashboard_imde_python}"
+        "${_dashboard_imde_extension}"
+        "${_dashboard_imde_cmake_cache}"
+    COMMENT "Staging and packing Smart Two-Wheeler Cockpit fs YAFFS2 image"
+    VERBATIM)
+add_custom_command(
+    OUTPUT "${_dashboard_data_image}"
+    COMMAND "${CMAKE_COMMAND}" -E remove_directory
+            "${_dashboard_data_stage}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+            "${_dashboard_data_root}/config"
+            "${_dashboard_data_stage}/config"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory
+            "${_dashboard_data_stage}/RAS/logs"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory
+            "${_dashboard_data_stage}/RAS/screenshots"
+    COMMAND "${Python3_EXECUTABLE}" -B "${_dashboard_imde_python}"
+            --extension "${_dashboard_imde_extension}"
+            --build-dir "${CMAKE_BINARY_DIR}"
+            --no-preset
+            fs build --type yaffs2
+            --source "${_dashboard_data_stage}"
+            --output "${_dashboard_data_image}"
+            --page-size 2048 --force
+    DEPENDS
+        ${_dashboard_data_sources}
+        "${_dashboard_imde_python}"
+        "${_dashboard_imde_extension}"
+        "${_dashboard_imde_cmake_cache}"
+    COMMENT "Staging and packing Smart Two-Wheeler Cockpit data YAFFS2 image"
+    VERBATIM)
+add_custom_target(g32s105_data_resources ALL
+    DEPENDS "${_dashboard_fs_image}" "${_dashboard_data_image}")
+if(TARGET fs_image)
+    add_dependencies(fs_image g32s105_data_resources)
+endif()
+if(TARGET data_image)
+    add_dependencies(data_image g32s105_data_resources)
+endif()
 
 # O2 and LTO place the file-scope runtime descriptors in a 4-byte-aligned
 # section. Keep them in ordinary data so the bitfield ABI remains visible to
 # the prelink and final link stages.
-set_source_files_properties(
-    "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/dashboard_bg_1024x600_argb8888.c"
-    "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/ldash_glow_left_a8.c"
-    "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/ldash_glow_right_a8.c"
-    "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/needle_user_cropped.c"
-    "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/temp_digits_a8.c"
-    "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/ldash_status_icons_a8.c"
-    "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/ldash_warning_masks_a8.c"
-    "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/hack_17.c"
-    "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/hack_34.c"
-    "${CMAKE_CURRENT_LIST_DIR}/project/Dashboard/ldash/src/hack_72.c"
-    PROPERTIES COMPILE_OPTIONS "-fno-lto;-O2")
-
 if(G32S105_LVGL_O2)
     get_target_property(_g32s105_sources ${SDK_FIRMWARE_TARGET} SOURCES)
     g32s105_get_lvgl_sources(_g32s105_sources _g32s105_lvgl_o2_sources)

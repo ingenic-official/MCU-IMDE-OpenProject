@@ -11,13 +11,18 @@
 #define IM_AF_PLAYER_MIX_WAIT_MS 10u
 #define IM_AF_PLAYER_MIX_WRITE_RETRY_COUNT 2u
 #define IM_AF_PLAYER_MIX_SILENT_TAIL_MS 100u
+/*
+ * After a scheduler stall, catch up the resulting PCM deficit in bounded
+ * bursts. Bounding the debt keeps a long stall from turning into an
+ * unbounded, zero-delay producer loop, while still refilling the PWMA ring.
+ */
+#define IM_AF_PLAYER_MIX_MAX_CATCHUP_PERIODS 10u
 
 /*
- * os_msleep() rounds up to a tick. Sleeping the rounded millisecond value on
- * every 960-frame period delays the producer by roughly 0.44 ms per 20 ms,
- * then the next write consumes the accumulated deficit in a burst. Sleep only
- * whole milliseconds and finish the remainder with task-aware microsecond
- * delay instead.
+ * Wait to an absolute deadline with tick sleeps only. A wake can be up to one
+ * tick early or late; render-period pacing keeps the absolute schedule and
+ * catches up any small oversleep over the following periods. Avoid a
+ * sub-millisecond busy-wait in this realtime task.
  */
 static void im_af_player_mix_wait_until(uint64_t deadline_us)
 {
@@ -26,11 +31,7 @@ static void im_af_player_mix_wait_until(uint64_t deadline_us)
     while (now_us < deadline_us) {
         uint64_t remain_us = deadline_us - now_us;
 
-        if (remain_us >= 1000u) {
-            os_msleep((unsigned int)(remain_us / 1000u));
-        } else {
-            (void)usleep((useconds_t)remain_us);
-        }
+        os_msleep((uint32_t)((remain_us + 999u) / 1000u));
         now_us = sys_time_get_us();
     }
 }
@@ -919,16 +920,24 @@ static bool im_af_player_mix_render_period(im_af_player_mix_context_t *mix,
             uint64_t now_us = sys_time_get_us();
 
             if (period_us != 0u) {
-                if (*next_period_us == 0u ||
-                    now_us > *next_period_us + period_us) {
-                    *next_period_us = now_us;
-                }
-                *next_period_us += period_us;
-                if (*next_period_us > now_us) {
-                    im_af_player_mix_wait_until(*next_period_us);
-                    if (*next_period_us < sys_time_get_us()) {
-                        *next_period_us = sys_time_get_us();
+                const uint64_t max_lag_us =
+                    period_us *
+                    (uint64_t)IM_AF_PLAYER_MIX_MAX_CATCHUP_PERIODS;
+                uint64_t deadline_us;
+
+                if (*next_period_us == 0u) {
+                    deadline_us = now_us + period_us;
+                } else {
+                    deadline_us = *next_period_us + period_us;
+                    if (deadline_us < now_us &&
+                        now_us - deadline_us > max_lag_us) {
+                        /* Retain only a bounded catch-up window of missed time. */
+                        deadline_us = now_us - max_lag_us;
                     }
+                }
+                *next_period_us = deadline_us;
+                if (deadline_us > now_us) {
+                    im_af_player_mix_wait_until(deadline_us);
                 }
             }
         } else if (write_ret == IM_AF_ERR_BAD_STATE) {
@@ -1111,10 +1120,13 @@ static int im_af_player_mix_start(void *mix_context,
             return IM_AF_ERR_NO_RESOURCE;
         }
         /*
-         * This worker owns the 20 ms hardware cadence and must not compete at
-         * normal priority with the high-priority UI during a UART burst.
+         * This worker owns the 20 ms hardware cadence. FreeRTOS maps
+         * OS_priority_high to priority 4, which is shared with the UI,
+         * Bluetooth host, and several SDIO workers; a long preemption there
+         * drains the entire PWMA prefill. Keep the mixer above those
+         * intermittent workers but below interrupt processing.
          */
-        os_thread_set_priority(context->mix_worker, OS_priority_high);
+        os_thread_set_priority(context->mix_worker, OS_priority_realtime);
     }
 
     task->worker = os_thread_create(task->name, context->cfg.task_stack_size,

@@ -1,5 +1,5 @@
-/* One-speaker AVRCP Controller + Target test. All protocol state and APIs run
- * on the Host; the serial shell only posts copied requests to demo_dispatch. */
+/* One-speaker AVRCP Controller + Target implementation. All protocol state
+ * runs on the Host; product controls and the shell post copied requests. */
 #include <stdio.h>
 #include <string.h>
 
@@ -40,14 +40,14 @@ typedef enum {
     REQ_VOLUME,
     REQ_UP,
     REQ_DOWN,
-    REQ_MEDIA_OPERATION
+    REQ_MEDIA_CONTROL
 } request_type_t;
 
 typedef struct {
     request_type_t type;
     uint8_t volume;
-    uint8_t operation;
-    uint8_t reserved[2];
+    avrcp_operation_id_t operation;
+    uint8_t control_action;
     uint32_t generation;
     uint32_t sequence;
 } remote_request_t;
@@ -111,6 +111,7 @@ static void request_on_host(const void *data, uint16_t size);
 static void media_control_on_host(avrcp_operation_id_t operation,
                                   uint32_t generation,
                                   uint32_t sequence);
+static void media_control_request_on_host(const void *context, uint16_t size);
 static void media_metadata_timer(swtbt_stack_timer_source_t *timer);
 static void media_metadata_start_on_host(void *context);
 static void media_metadata_retry_timer(swtbt_stack_timer_source_t *timer);
@@ -212,6 +213,7 @@ static void media_reset(bool connected)
     remote.media_pending.duration_ms = 0U;
     remote.media_pending.duration_known = false;
     remote.media_pending_fields = 0U;
+    media_control_clear_locked(SWTBT_STACK_AVRCP_CONTROL_IDLE);
     media_snapshot.revision++;
     os_mutex_unlock(&media_snapshot_lock);
     remote.metadata_request_pending = 0U;
@@ -234,7 +236,6 @@ static void media_reset(bool connected)
     swtbt_stack_run_loop_remove_timer(&metadata_watchdog_timer);
     swtbt_stack_run_loop_remove_timer(&metadata_period_timer);
     swtbt_stack_run_loop_remove_timer(&play_status_timer);
-    media_control_clear_locked(SWTBT_STACK_AVRCP_CONTROL_IDLE);
 }
 
 void swtbt_stack_avrcp_get_media_snapshot(swtbt_stack_avrcp_media_snapshot_t *snapshot)
@@ -734,61 +735,22 @@ static void complete_media_operation(avrcp_operation_id_t operation,
     }
 }
 
+static int post_media_control(avrcp_operation_id_t operation,
+                              uint8_t control_action)
+{
+    remote_request_t request;
+
+    memset(&request, 0, sizeof(request));
+    request.type = REQ_MEDIA_CONTROL;
+    request.operation = operation;
+    request.control_action = control_action;
+    return swtbt_stack_demo_dispatch_post_classic(
+        media_control_request_on_host, &request, sizeof(request));
+}
+
 static int post_media_operation(avrcp_operation_id_t operation)
 {
-    uint32_t generation;
-    uint32_t sequence;
-    bool connected;
-    uint32_t expected = 0U;
-
-    if (!media_operation_supported(operation)) {
-        return BTSTACK_DEMO_POST_INVALID;
-    }
-    if (!__atomic_load_n(&media_snapshot_ready, __ATOMIC_ACQUIRE)) {
-        return BTSTACK_DEMO_POST_NOT_READY;
-    }
-    os_mutex_lock(&media_snapshot_lock);
-    connected = media_snapshot.controller_connected;
-    os_mutex_unlock(&media_snapshot_lock);
-    if (!connected) {
-        printf("[swtbt_stack_avrcp] media enqueue rejected: AVRCP controller not connected\n");
-        return BTSTACK_DEMO_POST_NOT_READY;
-    }
-    if (!__atomic_compare_exchange_n(&remote.control_busy, &expected, 1U,
-                                     false, __ATOMIC_ACQ_REL,
-                                     __ATOMIC_ACQUIRE)) {
-        remote.control_busy_count++;
-        printf("[swtbt_stack_avrcp] media enqueue busy inflight=0x%02x state=%d\n",
-               remote.in_flight_operation, (int)remote.control_state);
-        media_diagnostics_publish();
-        return BTSTACK_DEMO_POST_QUEUE_FULL;
-    }
-    generation = __atomic_load_n(&remote.request_generation, __ATOMIC_ACQUIRE);
-    sequence = __atomic_add_fetch(&remote.control_sequence, 1U, __ATOMIC_ACQ_REL);
-    remote.in_flight_operation = operation;
-    remote.control_state = SWTBT_STACK_AVRCP_CONTROL_QUEUED;
-    remote.control_enqueue_count++;
-    printf("[swtbt_stack_avrcp] media enqueue op=0x%02x seq=%lu state=%d\n",
-           operation, (unsigned long)sequence, (int)remote.control_state);
-    media_diagnostics_publish();
-    {
-        const remote_request_t request = {
-            .type = REQ_MEDIA_OPERATION,
-            .operation = (uint8_t)operation,
-            .generation = generation,
-            .sequence = sequence,
-        };
-        const int result =
-            swtbt_stack_demo_dispatch_post_classic(request_on_host, &request, sizeof(request));
-        if (result != BTSTACK_DEMO_POST_OK) {
-            printf("[swtbt_stack_avrcp] media enqueue dispatch failed op=0x%02x result=%d\n",
-                   operation, result);
-            remote.control_enqueue_count--;
-            complete_media_operation(
-                operation, SWTBT_STACK_AVRCP_CONTROL_LOCAL_ERROR);
-        }
-        return result;
-    }
+    return post_media_control(operation, 1U);
 }
 
 static void arm_timer(uint32_t timeout)
@@ -1040,39 +1002,13 @@ int swtbt_stack_avrcp_media_previous(void)
     return post_media_operation(AVRCP_OPERATION_ID_BACKWARD);
 }
 
+/*
+ * Public media controls run on the BTstack Host task; UI and shell callers
+ * only enqueue copied requests, so they cannot race Host-owned state.
+ */
 int swtbt_stack_avrcp_media_toggle_play_pause(void)
 {
-    avrcp_playback_status_t playback;
-    bool status_known;
-    swtbt_stack_avrcp_media_snapshot_t snapshot;
-    swtbt_stack_avrcp_get_media_snapshot(&snapshot);
-    status_known = snapshot.status_known;
-    playback = snapshot.playback_status;
-    if (status_known) {
-        return post_media_operation(
-            playback == AVRCP_PLAYBACK_STATUS_PLAYING
-                ? AVRCP_OPERATION_ID_PAUSE
-                : AVRCP_OPERATION_ID_PLAY);
-    }
-    /*
-     * AVRCP has no single atomic toggle key. The initial PLAY_STATUS query is
-     * usually in flight at channel setup; give it one bounded opportunity to
-     * replace the unknown state before choosing a direction. The fallback is
-     * PLAY because it is a useful command for an idle/stopped source and does
-     * not leave the button semantically coupled to a local icon guess.
-     */
-    for (uint8_t i = 0U; i < 5U; i++) {
-        mdelay(50U);
-        swtbt_stack_avrcp_get_media_snapshot(&snapshot);
-        if (snapshot.status_known) {
-            return post_media_operation(
-                snapshot.playback_status == AVRCP_PLAYBACK_STATUS_PLAYING
-                    ? AVRCP_OPERATION_ID_PAUSE
-                    : AVRCP_OPERATION_ID_PLAY);
-        }
-    }
-    printf("[swtbt_stack_avrcp] toggle status unknown; fallback PLAY\n");
-    return post_media_operation(AVRCP_OPERATION_ID_PLAY);
+    return post_media_control(AVRCP_OPERATION_ID_INVALID, 4U);
 }
 
 int swtbt_stack_avrcp_media_next(void)
@@ -1080,13 +1016,26 @@ int swtbt_stack_avrcp_media_next(void)
     return post_media_operation(AVRCP_OPERATION_ID_FORWARD);
 }
 
-void swtbt_stack_avrcp_media_cancel_pending(void)
+static void media_cancel_on_host_internal(void)
 {
     if (remote.control_state == SWTBT_STACK_AVRCP_CONTROL_QUEUED ||
         remote.control_state == SWTBT_STACK_AVRCP_CONTROL_SENT) {
         complete_media_operation(remote.in_flight_operation,
                                  SWTBT_STACK_AVRCP_CONTROL_LOCAL_ERROR);
     }
+}
+
+static void media_cancel_on_host(void *context, uint16_t size)
+{
+    (void)context;
+    (void)size;
+    media_cancel_on_host_internal();
+}
+
+void swtbt_stack_avrcp_media_cancel_pending(void)
+{
+    (void)swtbt_stack_demo_dispatch_post_classic(
+        media_cancel_on_host, NULL, 0U);
 }
 
 void swtbt_stack_avrcp_media_refresh(void)
@@ -1806,6 +1755,58 @@ void swtbt_stack_avrcp_init(void)
     remote.initialized = remote.target_registered && remote.controller_registered;
 }
 
+static void media_control_request_on_host(const void *context, uint16_t size)
+{
+    const remote_request_t *request = (const remote_request_t *)context;
+    avrcp_operation_id_t operation;
+    uint32_t generation;
+    uint32_t sequence;
+    uint32_t expected = 0U;
+    bool connected;
+
+    if (request == NULL || size < sizeof(*request) ||
+        !__atomic_load_n(&media_snapshot_ready, __ATOMIC_ACQUIRE)) {
+        return;
+    }
+    if (request->control_action == 3U) {
+        media_cancel_on_host_internal();
+        return;
+    }
+    if (request->control_action == 4U) {
+        /* Snapshot selection belongs to the Host task; the UI only posts the
+         * toggle intent and never reads Host-owned remote state. */
+        os_mutex_lock(&media_snapshot_lock);
+        operation =
+            media_snapshot.playback_status == AVRCP_PLAYBACK_STATUS_PLAYING ?
+                AVRCP_OPERATION_ID_PAUSE : AVRCP_OPERATION_ID_PLAY;
+        os_mutex_unlock(&media_snapshot_lock);
+    } else {
+        operation = request->operation;
+    }
+    if (!media_operation_supported(operation)) {
+        return;
+    }
+    os_mutex_lock(&media_snapshot_lock);
+    connected = media_snapshot.controller_connected;
+    os_mutex_unlock(&media_snapshot_lock);
+    if (!connected) {
+        return;
+    }
+    if (!__atomic_compare_exchange_n(&remote.control_busy, &expected, 1U,
+                                     false, __ATOMIC_ACQ_REL,
+                                     __ATOMIC_ACQUIRE)) {
+        remote.control_busy_count++;
+        return;
+    }
+    generation = __atomic_load_n(&remote.request_generation, __ATOMIC_ACQUIRE);
+    sequence = __atomic_add_fetch(&remote.control_sequence, 1U, __ATOMIC_ACQ_REL);
+    remote.in_flight_operation = operation;
+    remote.control_state = SWTBT_STACK_AVRCP_CONTROL_QUEUED;
+    remote.control_enqueue_count++;
+    media_diagnostics_publish();
+    media_control_on_host(operation, generation, sequence);
+}
+
 static void request_on_host(const void *data, uint16_t size)
 {
     const remote_request_t *request = (const remote_request_t *)data;
@@ -1843,10 +1844,8 @@ static void request_on_host(const void *data, uint16_t size)
     case REQ_DOWN:
         status = swtbt_stack_avrcp_volume_step_on_host(false);
         break;
-    case REQ_MEDIA_OPERATION:
-        media_control_on_host((avrcp_operation_id_t)request->operation,
-                              request->generation,
-                              request->sequence);
+    case REQ_MEDIA_CONTROL:
+        media_control_request_on_host((void *)request, size);
         break;
     default:
         return;
@@ -1897,19 +1896,14 @@ static BT_CMD_SIG(cmd_swtbt_stack_avrcp)
     } else if (argc == 2 && strcmp(argv[1], "down") == 0) {
         request.type = REQ_DOWN;
     } else if (argc == 2 && strcmp(argv[1], "previous") == 0) {
-        request.type = REQ_MEDIA_OPERATION;
+        request.type = REQ_MEDIA_CONTROL;
         request.operation = AVRCP_OPERATION_ID_BACKWARD;
         request.generation = __atomic_load_n(&remote.request_generation, __ATOMIC_ACQUIRE);
     } else if (argc == 2 && strcmp(argv[1], "toggle") == 0) {
-        request.type = REQ_MEDIA_OPERATION;
-        os_mutex_lock(&media_snapshot_lock);
-        request.operation = media_snapshot.playback_status == AVRCP_PLAYBACK_STATUS_PLAYING
-                                ? AVRCP_OPERATION_ID_PAUSE
-                                : AVRCP_OPERATION_ID_PLAY;
-        os_mutex_unlock(&media_snapshot_lock);
-        request.generation = __atomic_load_n(&remote.request_generation, __ATOMIC_ACQUIRE);
+        request.type = REQ_MEDIA_CONTROL;
+        request.operation = AVRCP_OPERATION_ID_INVALID;
     } else if (argc == 2 && strcmp(argv[1], "next") == 0) {
-        request.type = REQ_MEDIA_OPERATION;
+        request.type = REQ_MEDIA_CONTROL;
         request.operation = AVRCP_OPERATION_ID_FORWARD;
         request.generation = __atomic_load_n(&remote.request_generation, __ATOMIC_ACQUIRE);
     } else if (argc == 3 && strcmp(argv[1], "volume") == 0 &&
@@ -1921,8 +1915,10 @@ static BT_CMD_SIG(cmd_swtbt_stack_avrcp)
                         argv[0]);
         BT_CMD_RETURN();
     }
-    if (request.type == REQ_MEDIA_OPERATION) {
-        result = post_media_operation((avrcp_operation_id_t)request.operation);
+    if (request.type == REQ_MEDIA_CONTROL) {
+        result = post_media_control(request.operation,
+                                    request.operation == AVRCP_OPERATION_ID_INVALID ?
+                                    4U : 1U);
     } else {
         result = swtbt_stack_demo_dispatch_post_classic(request_on_host, &request, sizeof(request));
     }

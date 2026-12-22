@@ -3,8 +3,8 @@ CONFIG_BUILD_CORE_V0=y
 # CONFIG_BUILD_CORE_V1 is not set
 
 # V0 is a telemetry producer. Keep the scheduler, console, shell and logging
-# stack out of the 64 KiB SRAM image, while retaining IRQ, timer, IPC and the
-# GPIO-backed MPU6050 path. V1 publishes the V0 boot result on its own UART.
+# stack out of the 64 KiB SRAM image. This v219 variant polls the MPU6050 on
+# PA00/PA01 software I2C and derives automatic turn state from gyro Z.
 CONFIG_SDK_OPTIMIZATION_SIZE=y
 CONFIG_OS_API=y
 # CONFIG_OS is not set
@@ -19,9 +19,8 @@ CONFIG_DRIVER_GPIO=y
 CONFIG_DRIVER_GPIO_I2C=y
 # CONFIG_DRIVER_CONSOLE is not set
 # CONFIG_MIDDLEWARE_SHELL is not set
-# Keep the carried-over SDK HAL/state checks explicit. They protect the
-# MPU6050 software-I2C path, PLIC and GPIO ownership while the remaining image
-# has enough SRAM headroom.
+# Keep the carried-over SDK HAL/state checks explicit. They protect PLIC and
+# GPIO ownership while the remaining image has enough SRAM headroom.
 CONFIG_SDK_PARAM_CHECK=y
 CONFIG_SDK_HAL_PARAM_CHECK=y
 CONFIG_SDK_STATE_CHECK=y

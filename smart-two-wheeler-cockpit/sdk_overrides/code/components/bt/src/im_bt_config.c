@@ -5,8 +5,6 @@
 
 #include "im_bt_config.h"
 
-#include <stddef.h>
-#include <stdio.h>
 #include <string.h>
 
 #include "im_check.h"
@@ -15,7 +13,7 @@
 #include "json_utils.h"
 #include "os/mutex.h"
 
-#define IM_BT_CONFIG_JSON_PATH "/data/bt_config.json"
+#define IM_BT_CONFIG_JSON_PATH "/data/config/bt_config.json"
 #define IM_BT_CONFIG_PATH_MAX_LEN 128
 #define IM_BT_CONFIG_DEFAULT_ENABLE 1
 
@@ -54,21 +52,6 @@ static int im_bt_load_config(void)
     if (cJSON_IsString(name) && (strlen(name->valuestring) < IM_BT_LOCAL_NAME_MAX)) {
         strcpy(g_bt_config.bt_name, name->valuestring);
     }
-    cJSON *peer = cJSON_GetObjectItem(root, "last_peer");
-    if (cJSON_IsString(peer)) {
-        unsigned int addr[IM_BT_ADDR_LEN];
-        char tail;
-
-        if (sscanf(peer->valuestring, "%2x:%2x:%2x:%2x:%2x:%2x%c",
-                   &addr[0], &addr[1], &addr[2], &addr[3], &addr[4],
-                   &addr[5], &tail) == 6) {
-            for (size_t i = 0U; i < IM_BT_ADDR_LEN; ++i) {
-                g_bt_config.last_peer[i] = (uint8_t)addr[i];
-            }
-            g_bt_config.last_peer_valid = true;
-        }
-    }
-
     json_release(root);
 
     return 0;
@@ -141,9 +124,6 @@ error_code_t im_bt_update_config(const im_bt_config_t *config)
     g_bt_config.bt_role = config->bt_role;
     memcpy(g_bt_config.bt_name, config->bt_name, sizeof(g_bt_config.bt_name));
     g_bt_config.bt_name[sizeof(g_bt_config.bt_name) - 1U] = '\0';
-    memcpy(g_bt_config.last_peer, config->last_peer,
-           sizeof(g_bt_config.last_peer));
-    g_bt_config.last_peer_valid = config->last_peer_valid;
     os_mutex_unlock(&g_bt_config_lock);
 
     return IM_OK;
@@ -179,16 +159,6 @@ error_code_t im_bt_save_config(void)
     cJSON_DeleteItemFromObject(root, "bt_name");
     if (g_bt_config.bt_name[0] != '\0') {
         cJSON_AddStringToObject(root, "bt_name", g_bt_config.bt_name);
-    }
-    cJSON_DeleteItemFromObject(root, "last_peer");
-    if (g_bt_config.last_peer_valid) {
-        char peer[18];
-
-        (void)snprintf(peer, sizeof(peer), "%02X:%02X:%02X:%02X:%02X:%02X",
-                       g_bt_config.last_peer[0], g_bt_config.last_peer[1],
-                       g_bt_config.last_peer[2], g_bt_config.last_peer[3],
-                       g_bt_config.last_peer[4], g_bt_config.last_peer[5]);
-        cJSON_AddStringToObject(root, "last_peer", peer);
     }
     ret = json_save(g_bt_config_path, root) != 0 ? IM_ERR_IO : IM_OK;
     json_release(root);

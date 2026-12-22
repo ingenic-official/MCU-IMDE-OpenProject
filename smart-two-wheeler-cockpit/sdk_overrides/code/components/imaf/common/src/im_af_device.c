@@ -12,13 +12,14 @@
 #include "im_af_device.h"
 
 /*
- * Keep enough committed PCM ahead of PWMA to absorb a display refresh,
- * diagnostic UART burst, or scheduler handoff. The ring can still hold the
- * configured 200 ms; this only controls the steady-state lower watermark.
- * Three 20 ms periods left no margin once a synchronous 115200-baud line
- * occupied the CPU for roughly 44 ms.
+ * Keep enough committed PCM ahead of PWMA to absorb display refresh,
+ * diagnostics, Bluetooth SDIO, and scheduler handoff. The product configures
+ * a 400 ms ring; this lower watermark uses ten 20 ms periods (200 ms),
+ * leaving ten periods of transient headroom. Earlier 140 ms and 180 ms
+ * watermarks still allowed rare long-lived XRUNs under simultaneous
+ * A2DP/UI activity.
  */
-#define IM_AF_DEVICE_PREFILL_PERIODS 5U
+#define IM_AF_DEVICE_PREFILL_PERIODS 10U
 /* Limit foreground retries; idle keepalive retries separately with backoff. */
 #define IM_AF_DEVICE_STREAM_RECOVER_LIMIT 3U
 #define IM_AF_DEVICE_KEEPALIVE_STACK_BYTES 8192U

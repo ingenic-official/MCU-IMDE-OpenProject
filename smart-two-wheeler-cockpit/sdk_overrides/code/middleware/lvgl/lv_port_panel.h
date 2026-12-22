@@ -149,4 +149,7 @@ error_code_t lv_port_panel_copy_native(const void *pixels, uint32_t stride,
 error_code_t lv_port_panel_restore_native(void *owner, uint32_t cookie,
     const void *pixels, uint32_t stride, uint32_t width, uint32_t height);
 
+/** @brief Report whether an external lease is retained after restore failure. */
+bool lv_port_panel_external_restore_failed(void);
+
 #endif /* LV_PORT_PANEL_H */

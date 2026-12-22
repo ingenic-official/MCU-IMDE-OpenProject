@@ -1,13 +1,24 @@
-osource "components/Kconfig"
-
 menu "Smart Two-Wheeler Cockpit"
+
+config DFS_ROOT_DEVICE_STUB
+    bool "DFS root stub device"
+    depends on DFS && !DFS_ELMFAT
+    default y
+    help
+      Keep an in-memory directory-only root mount so the project can mount
+      filesystem partitions such as YAFFS2 /data without a RAM disk.
 
 config SMART_TWO_WHEELER_COCKPIT
     bool "Smart Two-Wheeler Cockpit"
     default y
     help
-      G32S105 digital instrument cockpit with vehicle telemetry,
-      LVGL dashboard, Bluetooth media, audio effects, and optional SD
-      resources.
+      G32S105 EVB smart two-wheeler instrument application.
 
 endmenu
+
+# The components checkout is a separate Repo project and is not sourced by the
+# SDK root Kconfig. Register the product-required component schemas here.
+osource "components/bt/Kconfig"
+osource "components/imaf/Kconfig"
+osource "components/imvf/Kconfig"
+osource "components/algorithm/Kconfig"

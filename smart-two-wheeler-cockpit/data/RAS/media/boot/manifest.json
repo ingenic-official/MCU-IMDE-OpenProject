@@ -1,0 +1,14 @@
+{
+  "width": 1024,
+  "height": 600,
+  "fps": 60,
+  "duration_seconds": 2.8,
+  "frame_count": 168,
+  "codec": "baseline JPEG / MJPEG",
+  "sampling": "YUV 4:2:0",
+  "recommended_decoder_output": "NV12",
+  "visual_source": "wallhaven-01rlo9_2560x1440.png (user-supplied)",
+  "logo_width": 800,
+  "container": "splash_mjpeg.bin",
+  "container_bytes": 11639502
+}

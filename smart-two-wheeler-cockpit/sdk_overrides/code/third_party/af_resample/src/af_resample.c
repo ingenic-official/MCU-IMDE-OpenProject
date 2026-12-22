@@ -18,7 +18,7 @@ typedef struct af_resample_s {
 	unsigned long long step;	/* Step size for linear interpolation */
 	unsigned long long pt;		/* Pointer remainder for linear interpolation */
 	int fir_order;
-
+    
     enum af_sample_fmt fmt;
     int sample_size;
     int channels;

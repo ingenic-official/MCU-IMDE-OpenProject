@@ -4,8 +4,8 @@
 #   * replace a target source with a project-owned copy, or
 #   * prepend the project override include path so headers use the product ABI.
 #
-# `code/` contains ABI/source replacements; `kconfig/` is installed by
-# build_dual.sh only while config generation runs.
+# `code/` contains ABI/source replacements; `kconfig/` is registered through
+# the project Kconfig extension and consumed by IMDE configuration.
 
 set(_g32s105_override_root
     "${CMAKE_CURRENT_LIST_DIR}/sdk_overrides")
@@ -105,13 +105,12 @@ if(CONFIG_BUILD_CORE_V1)
         "${_g32s105_override_root}/code/third_party/af_resample"
         "${_g32s105_override_root}/code/middleware/lvgl"
         "${_g32s105_override_root}/code/middleware/fb/include"
-        "${_g32s105_override_root}/code/middleware/audio/audio_adapter"
         "${_g32s105_override_root}/code/middleware/msc/include"
+        "${_g32s105_override_root}/code/middleware/mtd/include"
+        "${_g32s105_override_root}/code/middleware/sfc/include"
         "${_g32s105_override_root}/code/middleware/net/net_adapter/wireless/bt"
         "${_g32s105_override_root}/code/devices/wireless/skw6621/bt_demo/bt_demo/app"
         "${_g32s105_override_root}/code/include"
-        "${_g32s105_override_root}/code/include/common"
-        "${_g32s105_override_root}/code/include/lib"
         "${_g32s105_override_root}/code/bsp/g32s10/g32s105_evb/include")
     target_include_directories(${SDK_FIRMWARE_TARGET} BEFORE PRIVATE
         ${_g32s105_override_includes})
@@ -168,16 +167,20 @@ if(CONFIG_BUILD_CORE_V1)
             "G32S105_OVERRIDE: required BSP target imde_bsp_g32s10_g32s105_evb_v1 is missing")
     endif()
     target_sources(imde_bsp_g32s10_g32s105_evb_v1 PRIVATE
-        "${_g32s105_override_root}/code/bsp/g32s10/g32s105_evb/board_msc.c"
         "${_g32s105_override_root}/code/bsp/g32s10/g32s105_evb/board_wifi.c")
+    # The SDK's im_msc component keeps its public headers private. Keep the
+    # board-layer SDIO registration header visible without replacing the SDK
+    # MSC source.
+    target_include_directories(imde_bsp_g32s10_g32s105_evb_v1 PRIVATE
+        "${SDK_ROOT}/code/middleware/msc/include")
 endif()
 
 # Board integration established by the G32S105 EVB V1.1 schematic.
 if(CONFIG_BUILD_CORE_V1)
     g32s105_replace_source_optional(
         imde_bsp_g32s10_g32s105_evb_v1
-        "code/bsp/g32s10/g32s105_evb/board_audio.c"
-        "G32S105 board audio")
+        "code/bsp/g32s10/g32s105_evb/board_sfc.c"
+        "G32S105 board SFC timing")
     g32s105_replace_source_optional(
         imde_bsp_g32s10_g32s105_evb_v1
         "code/bsp/g32s10/g32s105_evb/board_pinmux.c"
@@ -195,6 +198,27 @@ endfunction()
 
 # Driver and middleware behavior required by the product.
 if(CONFIG_BUILD_CORE_V1)
+    # The SDK LVGL CMake globs demo sources unconditionally even though the
+    # product sets LV_BUILD_DEMOS=0. Remove them from the target: they add no
+    # runtime value and the SDK demo copy may depend on port-private symbols.
+    get_target_property(_g32s105_lvgl_sources
+        ${SDK_FIRMWARE_TARGET} SOURCES)
+    if(_g32s105_lvgl_sources)
+        set(_g32s105_lvgl_without_demos)
+        foreach(_source IN LISTS _g32s105_lvgl_sources)
+            get_filename_component(_absolute "${_source}" ABSOLUTE)
+            if(_absolute MATCHES
+               "/code/third_party/lvgl9/demos/")
+                message(STATUS
+                    "G32S105_OVERRIDE: remove disabled LVGL demo ${_absolute}")
+            else()
+                list(APPEND _g32s105_lvgl_without_demos "${_source}")
+            endif()
+        endforeach()
+        set_property(TARGET ${SDK_FIRMWARE_TARGET} PROPERTY SOURCES
+            ${_g32s105_lvgl_without_demos})
+    endif()
+
     # The SDK LVGL CMake has already appended its stock LV_CONF_PATH to the
     # target. Replace that exact property entry before generation.
     get_target_property(_g32s105_defs ${SDK_FIRMWARE_TARGET} COMPILE_DEFINITIONS)
@@ -232,21 +256,54 @@ if(CONFIG_BUILD_CORE_V1)
         "code/middleware/filesystem/dfs/core/filesystem_init.c"
         "DFS initialization")
     g32s105_replace_source_optional(
-        imde_im_msc_v1
-        "code/middleware/msc/device/im_msc_device.c"
-        "MSC device start API")
+        imde_dfs_yaffs_v1
+        "code/middleware/filesystem/dfs/backends/yaffs/dfs_yaffs.c"
+        "read-only YAFFS mount policy")
     g32s105_replace_source_optional(
-        imde_sdk_lib_v1
-        "code/lib/ring_buffer/ring_buffer.c"
-        "ring-buffer peek API")
+        imde_dfs_yaffs_v1
+        "code/middleware/filesystem/dfs/backends/yaffs/yaffs_osglue.c"
+        "skip background GC on read-only YAFFS volumes")
     g32s105_replace_source_optional(
-        imde_soc_g32s10_cache_v1
-        "code/soc/g32s10/system/cache/cache.c"
-        "cache rectangle maintenance")
+        imde_dfs_yaffs_v1
+        "code/middleware/filesystem/dfs/backends/yaffs/yaffs_flashif.c"
+        "YAFFS raw NAND ECC status propagation")
     g32s105_replace_source_optional(
-        imde_im_audio_adapter_v1
-        "code/middleware/audio/audio_adapter/im_pwma_adapter.c"
-        "PWMA adapter diagnostics")
+        imde_im_mtd_v1
+        "code/middleware/mtd/src/im_mtd_raw.c"
+        "raw NAND ECC status accessor")
+    if(TARGET imde_tp_yaffs_v1)
+        g32s105_replace_source_optional(
+            imde_tp_yaffs_v1
+            "code/third_party/yaffs/direct/yaffsfs.c"
+            "read-only YAFFS filesystem lifecycle guards")
+        g32s105_replace_source_optional(
+            imde_tp_yaffs_v1
+            "code/third_party/yaffs/yaffs_guts.c"
+            "read-only YAFFS allocator and GC guards")
+        # yaffs_guts.c is replaced at the same relative path, so quoted
+        # includes of yaffs_guts.h resolve to the override copy first. Keep
+        # the directory ahead of the SDK include path for direct/yaffsfs.c as
+        # well; its public flush-result declaration must match the override
+        # implementation.
+        target_include_directories(imde_tp_yaffs_v1 BEFORE PRIVATE
+            "${_g32s105_override_root}/code/third_party/yaffs")
+        g32s105_replace_source_optional(
+            imde_tp_yaffs_v1
+            "code/third_party/yaffs/yaffs_yaffs2.c"
+            "YAFFS2 scanner object-list initialization and read-only guards")
+        g32s105_replace_source_optional(
+            imde_tp_yaffs_v1
+            "code/third_party/yaffs/yaffs_tagsmarshall.c"
+            "YAFFS2 deterministic tag-read failure handling")
+    endif()
+    g32s105_replace_source_optional(
+        imde_im_sfc_v1
+        "code/middleware/sfc/src/im_sfc_nand.c"
+        "all-partition normalization and NAND failure diagnostics")
+    g32s105_replace_source_optional(
+        imde_im_sfc_v1
+        "code/middleware/sfc/src/nand_devices/im_sfc_nand_foresee.c"
+        "FS35SQA001G on-die ECC configuration")
 endif()
 
 # Component source replacements for the product BT and IMAF services. These
@@ -289,18 +346,42 @@ if(CONFIG_BUILD_CORE_V1)
     g32s105_replace_sdk_source(
         ${SDK_FIRMWARE_TARGET}
         "${SDK_ROOT}/code/middleware/lvgl/lvgl9/lv_port_disp.c"
-        "${CMAKE_CURRENT_LIST_DIR}/platform/lv_port_disp.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/platform/lv_port_disp.c"
         "G32S105 direct-DPU LVGL display port")
     g32s105_replace_sdk_source(
         ${SDK_FIRMWARE_TARGET}
         "${SDK_ROOT}/code/middleware/lvgl/lv_port_panel.c"
-        "${CMAKE_CURRENT_LIST_DIR}/platform/lv_port_panel.c"
+        "${CMAKE_CURRENT_LIST_DIR}/src/platform/lv_port_panel.c"
         "G32S105 direct-DPU panel port")
+    # This product build has no touch controller. The SDK LVGL CMake adds the
+    # generic input adapters unconditionally, so remove them from the target
+    # when touch/input support is disabled in the product defconfig.
+    if(NOT CONFIG_DEVICE_TOUCH_GT9XX AND NOT CONFIG_MIDDLEWARE_INPUT)
+        get_target_property(_g32s105_lvgl_sources
+            ${SDK_FIRMWARE_TARGET} SOURCES)
+        set(_g32s105_lvgl_without_touch)
+        foreach(_source IN LISTS _g32s105_lvgl_sources)
+            get_filename_component(_absolute "${_source}" ABSOLUTE)
+            if(_absolute MATCHES
+               "/code/middleware/lvgl/(lv_port_touch|lvgl9/lv_port_indev)\\.c$")
+                message(STATUS
+                    "G32S105_OVERRIDE: remove disabled touch source ${_absolute}")
+            else()
+                list(APPEND _g32s105_lvgl_without_touch "${_source}")
+            endif()
+        endforeach()
+        set_property(TARGET ${SDK_FIRMWARE_TARGET} PROPERTY SOURCES
+            ${_g32s105_lvgl_without_touch})
+    endif()
+
+    # The stock POSIX adapter targets host libc's stdio/errno ABI. The SDK's
+    # DFS exposes a POSIX-like API with a different handle layout, so use the
+    # project bridge when file-backed LVGL resources are enabled.
     g32s105_replace_sdk_source(
         ${SDK_FIRMWARE_TARGET}
-        "${SDK_ROOT}/code/middleware/lvgl/lvgl9/lv_port_indev.c"
-        "${CMAKE_CURRENT_LIST_DIR}/platform/lv_port_indev.c"
-        "G32S105 touch FIFO drain port")
+        "${SDK_ROOT}/code/third_party/lvgl9/src/libs/fsdrv/lv_fs_posix.c"
+        "${_g32s105_override_root}/code/middleware/lvgl/lvgl9/lv_fs_posix.c"
+        "SDK DFS-backed LVGL POSIX filesystem driver")
 
     # Header-only product extensions do not need a source swap.
     foreach(_header IN ITEMS
@@ -308,17 +389,11 @@ if(CONFIG_BUILD_CORE_V1)
         "code/middleware/fb/include/fb_dpu.h"
         "code/middleware/lvgl/lv_port_disp.h"
         "code/middleware/lvgl/lv_port_panel.h"
-        "code/middleware/audio/audio_adapter/im_pwma_adapter.h"
-        "code/middleware/msc/include/im_msc_device.h"
         "code/middleware/net/net_adapter/wireless/bt/im_bt.h"
         "code/devices/wireless/skw6621/bt_demo/bt_demo/app/demo/a2dp_sink/swtbt_stack_a2dp_sink.h"
         "code/devices/wireless/skw6621/bt_demo/bt_demo/app/demo/avrcp/swtbt_stack_avrcp.h"
         "code/components/bt/include/im_bt_config.h"
-        "code/components/bt/src/im_bt_link_key_store_file.h"
-        "code/include/common/im_cache.h"
-        "code/include/lib/ring_buffer.h"
-        "code/bsp/g32s10/g32s105_evb/include/board_audio.h"
-        "code/bsp/g32s10/g32s105_evb/include/board_pins.h")
+        "code/components/bt/src/im_bt_link_key_store_file.h")
         if(NOT EXISTS "${_g32s105_override_root}/${_header}")
             message(FATAL_ERROR
                 "G32S105_OVERRIDE: missing header override ${_header}")
@@ -333,8 +408,8 @@ if(CONFIG_BUILD_CORE_V1)
         "code/devices/wireless/skw6621/bt_demo/bt_demo/app/demo/avrcp/swtbt_stack_avrcp.c"
         "code/devices/wireless/skw6621/bt_demo/bt_demo/app/demo/classic/swtbt_stack_classic.c"
         "code/devices/wireless/skw6621/bt_demo/bt_demo/app/demo/swtbt_stack_demos.c"
+        "code/devices/wireless/skw6621/bt_demo/bt_demo/app/swtbt_stack_host.c"
         "code/devices/wireless/skw6621/im_bt_skw6621.c"
-        "code/devices/wireless/skw6621/im_wifi_skw6621.c"
         "code/middleware/net/net_adapter/wireless/bt/im_bt.c")
         g32s105_replace_sdk_source(
             ${SDK_FIRMWARE_TARGET}

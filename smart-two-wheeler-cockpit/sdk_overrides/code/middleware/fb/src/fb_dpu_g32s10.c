@@ -979,6 +979,7 @@ static error_code_t fb_dpu_enable_config(fb_device_t *dev)
 static error_code_t fb_dpu_disable_config(fb_device_t *dev)
 {
     fb_dpu_state_t *state;
+    error_code_t ret;
 
     IM_PARAM_CHECK(dev != NULL);
     IM_PARAM_CHECK(dev->user_ctx != NULL);
@@ -989,6 +990,23 @@ static error_code_t fb_dpu_disable_config(fb_device_t *dev)
     os_mutex_lock(&state->cfg_lock);
     state->user_config_enabled = false;
     os_mutex_unlock(&state->cfg_lock);
+
+    /*
+     * A layered frame may still be scanning when the producer asks to retire
+     * the external configuration.  Clear the in-flight lease after the normal
+     * DPU retire path so the next native pan_display() is free to program the
+     * internal memory layer instead of failing in hal_dpu_init() with BUSY.
+     * Callers that require lossless timing drain the final EOD first; keep
+     * this bounded fallback for the splash -> LVGL handoff.
+     */
+    os_mutex_lock(&state->submit_lock);
+    ret = fb_dpu_retire_frame(state);
+    if (ret == IM_ERR_TIMEOUT) {
+        os_enter_critical();
+        state->frame_in_flight = false;
+        os_exit_critical();
+    }
+    os_mutex_unlock(&state->submit_lock);
     return IM_OK;
 }
 

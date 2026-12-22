@@ -16,7 +16,7 @@
 #ifdef CONFIG_DFS_ROOT_DEVICE_RAMDISK
 #include "../device/ramdisk/ramdisk_partition.h"
 #endif
-#ifdef CONFIG_DFS_MSC_ADAPTER
+#if defined(CONFIG_DFS_MSC_ADAPTER) && !defined(CONFIG_SMART_TWO_WHEELER_COCKPIT)
 #include <im_dfs_msc.h>
 #endif
 #if defined(CONFIG_MIDDLEWARE_SFC_NOR) || defined(CONFIG_MIDDLEWARE_SFC_NAND)
@@ -121,19 +121,31 @@ error_code_t im_dfs_mount_point_remove(const char *path)
 }
 
 #if defined(CONFIG_DFS_ROOT_DEVICE_RAMDISK) || \
-    defined(CONFIG_DFS_ROOT_DEVICE_FLASH)
+    defined(CONFIG_DFS_ROOT_DEVICE_FLASH) || \
+    defined(CONFIG_DFS_ROOT_DEVICE_STUB) || \
+    (defined(CONFIG_DFS_YAFFS) && defined(CONFIG_MIDDLEWARE_SFC_NAND))
 static int file_system_mount_partition_resource(const char *name,
                                                 const char *fs_type,
                                                 enum format_filesystem_type format)
 {
     char mount_dir[128];
     const char *part_name;
+    unsigned long rwflag = 0U;
     int ret;
 
     IM_INTERNAL_CHECK_RETURN(IM_CHECK_SCOPE_INTERNAL, name != NULL,
                              -IM_ERR_INVALID_PARAM);
 
     part_name = name;
+#if defined(CONFIG_DFS_YAFFS) && defined(CONFIG_MIDDLEWARE_SFC_NAND)
+    /* Product policy: /fs holds immutable display/audio/model resources.
+     * Keep its mount read-only so YAFFS never checkpoints or runs GC against
+     * the factory image; /data remains writable for runtime state. */
+    if ((strcmp(fs_type, FILESYSTEM_TYPE_YAFFS) == 0) &&
+        (strcmp(part_name, "fs") == 0)) {
+        rwflag = 1U;
+    }
+#endif
     memset(mount_dir, 0x00, sizeof(mount_dir));
     ret = snprintf(mount_dir, sizeof(mount_dir), "/%s", part_name);
     if ((ret < 0) || ((size_t)ret >= sizeof(mount_dir))) {
@@ -147,7 +159,7 @@ static int file_system_mount_partition_resource(const char *name,
         return ret;
     }
 
-    ret = mount_fs(mount_dir, part_name, fs_type, 0U, NULL, format);
+    ret = mount_fs(mount_dir, part_name, fs_type, rwflag, NULL, format);
     if (ret < 0) {
         IM_LOGE("mount file system [%s] on dir [%s] failed",
                 part_name, mount_dir);
@@ -158,7 +170,10 @@ static int file_system_mount_partition_resource(const char *name,
     return 0;
 }
 
-#ifdef CONFIG_DFS_ROOT_DEVICE_RAMDISK
+#if defined(CONFIG_DFS_ROOT_DEVICE_RAMDISK) || \
+    defined(CONFIG_DFS_ROOT_DEVICE_FLASH) || \
+    defined(CONFIG_DFS_ROOT_DEVICE_STUB) || \
+    (defined(CONFIG_DFS_YAFFS) && defined(CONFIG_MIDDLEWARE_SFC_NAND))
 static void file_system_mount_fixed_partitions(const char *fs_type,
                                                enum format_filesystem_type format)
 {
@@ -313,7 +328,7 @@ error_code_t file_system_init(void)
 #endif
 
 initialize_msc_adapter:
-#ifdef CONFIG_DFS_MSC_ADAPTER
+#if defined(CONFIG_DFS_MSC_ADAPTER) && !defined(CONFIG_SMART_TWO_WHEELER_COCKPIT)
     init_error = im_dfs_msc_adapter_init();
     if (init_error == IM_ERR_BUSY) {
         init_state = FILESYSTEM_INIT_STATE_WAITING_MSC_ADAPTER;
@@ -327,7 +342,9 @@ initialize_msc_adapter:
 #endif
 
 #ifdef CONFIG_DFS_ELMFAT
-#ifdef CONFIG_DFS_ROOT_DEVICE_RAMDISK
+#if defined(CONFIG_DFS_ROOT_DEVICE_RAMDISK) || \
+    defined(CONFIG_DFS_ROOT_DEVICE_FLASH) || \
+    defined(CONFIG_DFS_ROOT_DEVICE_STUB)
     file_system_mount_fixed_partitions(
         FILESYSTEM_TYPE_ELM,
         FORMAT_FILESYSTEM_TYPE_FAT);
@@ -337,7 +354,7 @@ initialize_msc_adapter:
 #if defined(CONFIG_DFS_YAFFS) && defined(CONFIG_MIDDLEWARE_SFC_NAND)
     file_system_mount_fixed_partitions(
         FILESYSTEM_TYPE_YAFFS,
-        FORMAT_FILESYSTEM_TYPE_GENERIC);
+        FORMAT_FILESYSTEM_TYPE_NO_FORMAT);
 #endif
 
     im_log_notify_backend_ready();

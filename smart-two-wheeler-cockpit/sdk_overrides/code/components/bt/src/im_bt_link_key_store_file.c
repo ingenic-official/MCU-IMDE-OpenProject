@@ -28,7 +28,7 @@
 #include "im_log.h"
 #include "os/mutex.h"
 
-#define IM_BT_LINK_KEY_STORE_PATH "/mscblk0p0/RAS/config/bt_link_keys.bin"
+#define IM_BT_LINK_KEY_STORE_PATH "/data/config/bt_link_keys.bin"
 #define IM_BT_LINK_KEY_STORE_PATH_MAX 128
 #define IM_BT_LINK_KEY_STORE_MAGIC 0x4B4C5442u /* "BTLK" */
 #define IM_BT_LINK_KEY_STORE_VERSION 1u

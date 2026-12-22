@@ -22,6 +22,12 @@ extern "C" {
  * RGB565 experiment is selected at CMake time. */
 error_code_t lv_port_disp_init(const lcd_panel_t *panel);
 
+/* Pause or resume LVGL refresh work and invalidation while the panel is dark.
+ * The DPU and pixel buffers stay allocated, so resume is immediate and does
+ * not recreate widgets or the display object. Task context only; do not hold
+ * the LVGL lock. */
+error_code_t lv_port_disp_set_active(bool active);
+
 /* Pull-based refresh-pipeline timing for shell diagnostics. Times are
  * integer microseconds so sub-millisecond cache and I2D costs remain visible. */
 void lv_port_disp_perf_detail_snapshot(uint32_t *frame_us,
@@ -35,10 +41,6 @@ void lv_port_disp_i2d_snapshot(uint32_t *count, uint32_t *errors,
 
 /** Deinitialize and reopen I2D after a timeout or state-machine fault. */
 error_code_t lv_port_disp_i2d_recover(void);
-
-/* Queue a DIRECT-mode framebuffer translation before the next LVGL render.
- * The object using LV_OBJ_FLAG_SCROLL_INCREMENTAL must redraw exposed strips. */
-void lv_port_disp_queue_scroll(const lv_area_t *area, int32_t dx, int32_t dy);
 
 /* First stop/join the GUI task and drain consumers; do not hold the LVGL lock.
  * BUSY retains the display and pixels. Release readers and retry. This function

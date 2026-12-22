@@ -9,7 +9,7 @@
 #include "im_utils.h"
 
 static const im_gpio_pinmux_config_t s_board_pinmux[] = {
-    /* Hold the panel and touch in reset; leave LCD_3V3 and the backlight off. */
+    /* Hold the panel in reset; leave LCD_3V3 and the backlight off. */
     IM_GPIO_PINMUX_CONFIG("LCD_RST",
                            IM_GPIO_PORT_A, 2U, IM_GPIO_FUNCTION_OUTPUT_LOW,
                            IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
@@ -26,23 +26,6 @@ static const im_gpio_pinmux_config_t s_board_pinmux[] = {
                            IM_GPIO_PORT_A, 11U, IM_GPIO_FUNCTION_INPUT,
                            IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
                            IM_GPIO_DRIVE_STRENGTH_10MA, false),
-    IM_GPIO_PINMUX_CONFIG("TP_INT",
-                           IM_GPIO_PORT_A, 12U, IM_GPIO_FUNCTION_INPUT,
-                           IM_GPIO_PULL_UP, IM_GPIO_SLEW_LOW,
-                           IM_GPIO_DRIVE_STRENGTH_10MA, false),
-    IM_GPIO_PINMUX_CONFIG("TP_RST",
-                           IM_GPIO_PORT_A, 13U, IM_GPIO_FUNCTION_OUTPUT_LOW,
-                           IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
-                           IM_GPIO_DRIVE_STRENGTH_10MA, false),
-    IM_GPIO_PINMUX_CONFIG("TP_SDA",
-                           IM_GPIO_PORT_A, 14U, IM_GPIO_FUNCTION_3,
-                           IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
-                           IM_GPIO_DRIVE_STRENGTH_10MA, false),
-    IM_GPIO_PINMUX_CONFIG("TP_SCK",
-                           IM_GPIO_PORT_A, 15U, IM_GPIO_FUNCTION_3,
-                           IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
-                           IM_GPIO_DRIVE_STRENGTH_10MA, false),
-
     /* PA18 powers the single camera; leave the amplifier and eFuse supply off. */
     IM_GPIO_PINMUX_CONFIG("CAM_PWR",
                            IM_GPIO_PORT_A, 18U, IM_GPIO_FUNCTION_OUTPUT_LOW,
@@ -81,36 +64,6 @@ static const im_gpio_pinmux_config_t s_board_pinmux[] = {
     IM_GPIO_PINMUX_CONFIG("SFC_D3_HOLD",
                            IM_GPIO_PORT_B, 5U, IM_GPIO_FUNCTION_0,
                            IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
-                           IM_GPIO_DRIVE_STRENGTH_10MA, false),
-
-    /* Optional microSD on MSC0 (4-bit); see board_msc.c. */
-    IM_GPIO_PINMUX_CONFIG("MSC0_CLK",
-                           IM_GPIO_PORT_B, 8U, IM_GPIO_FUNCTION_0,
-                           IM_GPIO_PULL_NONE, IM_GPIO_SLEW_HIGH,
-                           IM_GPIO_DRIVE_STRENGTH_20MA, false),
-    IM_GPIO_PINMUX_CONFIG("MSC0_CMD",
-                           IM_GPIO_PORT_B, 9U, IM_GPIO_FUNCTION_0,
-                           IM_GPIO_PULL_NONE, IM_GPIO_SLEW_HIGH,
-                           IM_GPIO_DRIVE_STRENGTH_20MA, false),
-    IM_GPIO_PINMUX_CONFIG("MSC0_D0",
-                           IM_GPIO_PORT_B, 10U, IM_GPIO_FUNCTION_0,
-                           IM_GPIO_PULL_NONE, IM_GPIO_SLEW_HIGH,
-                           IM_GPIO_DRIVE_STRENGTH_20MA, false),
-    IM_GPIO_PINMUX_CONFIG("MSC0_D1",
-                           IM_GPIO_PORT_B, 11U, IM_GPIO_FUNCTION_0,
-                           IM_GPIO_PULL_NONE, IM_GPIO_SLEW_HIGH,
-                           IM_GPIO_DRIVE_STRENGTH_20MA, false),
-    IM_GPIO_PINMUX_CONFIG("MSC0_D2",
-                           IM_GPIO_PORT_B, 12U, IM_GPIO_FUNCTION_0,
-                           IM_GPIO_PULL_NONE, IM_GPIO_SLEW_HIGH,
-                           IM_GPIO_DRIVE_STRENGTH_20MA, false),
-    IM_GPIO_PINMUX_CONFIG("MSC0_D3",
-                           IM_GPIO_PORT_B, 13U, IM_GPIO_FUNCTION_0,
-                           IM_GPIO_PULL_NONE, IM_GPIO_SLEW_HIGH,
-                           IM_GPIO_DRIVE_STRENGTH_20MA, false),
-    IM_GPIO_PINMUX_CONFIG("MSC0_CD",
-                           IM_GPIO_PORT_A, 20U, IM_GPIO_FUNCTION_INPUT,
-                           IM_GPIO_PULL_UP, IM_GPIO_SLEW_LOW,
                            IM_GPIO_DRIVE_STRENGTH_10MA, false),
 
     /* SKW6621 combo radio on MSC1 (PA23-PA28), per EVB V1.1 sheet 08. */
@@ -153,7 +106,7 @@ static const im_gpio_pinmux_config_t s_board_pinmux[] = {
                            IM_GPIO_PORT_D, 1U, IM_GPIO_FUNCTION_OUTPUT_LOW,
                            IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
                            IM_GPIO_DRIVE_STRENGTH_10MA, false),
-    IM_GPIO_PINMUX_CONFIG("WIFI_ETH_PWR",
+    IM_GPIO_PINMUX_CONFIG("WIFI_POWER_EN",
                            IM_GPIO_PORT_D, 2U, IM_GPIO_FUNCTION_OUTPUT_HIGH,
                            IM_GPIO_PULL_NONE, IM_GPIO_SLEW_LOW,
                            IM_GPIO_DRIVE_STRENGTH_10MA, false),

@@ -1,16 +1,24 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "project": "smart-two-wheeler-cockpit",
-  "version": "0.9.0",
+  "version": "1.0.0",
+  "status": "stable",
+  "tag": "smart-two-wheeler-cockpit-v1.0.0",
   "target": {
     "soc": "G32S10",
     "board": "G32S105 EVB V1.1",
-    "psram": "W958D6N 32 MiB",
-    "display": "FW070TFT-V40M12 1024x600 MIPI DSI",
-    "storage": "F35SQA001G SFC NAND; optional FAT32 microSD"
+    "psram": "W958D6N 32 MiB 16-bit",
+    "sram": "V0: 64 KiB SRAM; V1: FreeRTOS/LVGL 9",
+    "display": "FW070TFT-V40M12 1024x600 MIPI DSI 50 Hz",
+    "storage": "F35SQA001G SFC NAND; three partitions uboot/fs/data; no microSD",
+    "console": "UART0 115200 8N1",
+    "camera": "SC035 MIPI CIM0/I2C1 0x30 640x480 NV12 8 FPS",
+    "gesture_model": "multiobjectDet v1.0.2 gestureDet OK class_id=18",
+    "sensor": "MPU6050 PA00/PA01 software I2C 0x68"
   },
   "sdk": {
-    "baseline": "MCU-IMDE-SDK G32S10 / LVGL 9.5; verify against the SDK checkout",
+    "baseline": "MCU-IMDE-SDK G32S10 / LVGL 9.5",
+    "spl": "SDK built-in g32s10-spl-sfcnand-efuse-792-uart0.bin (32 KiB)",
     "required": [
       "G32S105 EVB BSP",
       "DPU/DSI/I2D/JPEGD/MSC drivers",
@@ -18,13 +26,102 @@
       "IMAF and BT components"
     ]
   },
-  "artifacts": {
-    "repository": "source",
-    "release": "build on the matching SDK; upload flashable images through the project release process",
-    "source_spl": "spl/g32s105-evb-sfcnand-w958d6n-1080m.bin"
-  },
+  "partitions": [
+    {
+      "name": "uboot",
+      "offset": "0x0",
+      "size": "0x800000",
+      "image": "uboot-3part.bin"
+    },
+    {
+      "name": "fs",
+      "offset": "0x800000",
+      "size": "0x2800000",
+      "image": "fs.yaffs2"
+    },
+    {
+      "name": "data",
+      "offset": "0x3000000",
+      "size": "0x5000000",
+      "image": "data.yaffs2"
+    }
+  ],
+  "artifacts": [
+    {
+      "file": "uboot-3part.bin",
+      "target": "uboot",
+      "offset": "0x0",
+      "sizeBytes": 8388608,
+      "sha256": "21bb2e2336c4ad84cc78ebfbb58d2192e6139d554456948f259480decaf5d1af"
+    },
+    {
+      "file": "fs.yaffs2",
+      "target": "fs",
+      "offset": "0x800000",
+      "sizeBytes": 16332800,
+      "sha256": "fc9a0eecbdfd9e930f90f5bcd31144ece48a01a4fd5ac3385a4af1d252225b26"
+    },
+    {
+      "file": "data.yaffs2",
+      "target": "data",
+      "offset": "0x3000000",
+      "sizeBytes": 12288,
+      "sha256": "9f00b9815dcfa6e75ec83ff1227d66d63c6dc12d69d9154ac9f3e2f33cb53ce1"
+    },
+    {
+      "file": "s10-palm-v219-efuse792-full.bin",
+      "target": "whole-device",
+      "offset": "0x0",
+      "sizeBytes": 134217728,
+      "sha256": "0a97a671a4cc0fe8edcc56517bf2a0487ee6559169c204d324f9e3d0519ba5a0"
+    },
+    {
+      "file": "spl_with_zero.bin",
+      "target": "legacy-full",
+      "offset": "0x0",
+      "sizeBytes": 3412372,
+      "sha256": "06ca041a727599a78d1ac84a87b5322c00d9ed7948638375a700076539c57019"
+    },
+    {
+      "file": "g32s10_v0.bin",
+      "target": "reference",
+      "sizeBytes": 36044,
+      "sha256": "66f052e57284847e6a4586c6878ed37f0d936e0cdbe9d5ef1097b8e792e82f78"
+    },
+    {
+      "file": "g32s10_v1.bin",
+      "target": "analysis",
+      "sizeBytes": 3379604,
+      "sha256": "4743a2cb7b034840302a5447778270f6fbf7aab4d32758fa95e2a679f2461cc2"
+    },
+    {
+      "file": "g32s10_v1.elf",
+      "target": "debug",
+      "sizeBytes": 13878852,
+      "sha256": "e57090c3105eca81deb94f51e7dde5dde0a35864a99d65a11849b6ba455cab3f"
+    },
+    {
+      "file": "g32s10_v1.map",
+      "target": "debug",
+      "sizeBytes": 5406164,
+      "sha256": "200d7cd98422beef351d84aaa3a1e7b3a34bc1bbeb3d7b67310b7b5039227f01"
+    },
+    {
+      "file": "g32s10_v1_prelink.elf",
+      "target": "debug",
+      "sizeBytes": 12574168,
+      "sha256": "ebe07166f221c661019dddd25baeca570f010e76fadc81ccf28987ee00b64bc2"
+    },
+    {
+      "file": "g32s10_v1_prelink.map",
+      "target": "debug",
+      "sizeBytes": 5485559,
+      "sha256": "0e0179dcbbb26087f5012ba335b9d65c0f6fd750d6481008598c3c9e7d9d102a"
+    }
+  ],
   "build": {
-    "entry": "smart-two-wheeler-cockpit/tools/build.sh",
-    "dual_core": "build_dual.sh"
+    "artifactDir": "build/smart-two-wheeler-cockpit/v1-efuse792-app/artifacts",
+    "date": "2026-12-22",
+    "v0ArtifactDir": "build/smart-two-wheeler-cockpit/v0-v219-mpu/artifacts"
   }
 }

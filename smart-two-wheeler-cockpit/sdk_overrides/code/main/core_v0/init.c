@@ -4,7 +4,7 @@
 
 #include "hal_v0_core.h"
 #include "hal_ipc_regs.h"
-#if defined(CONFIG_DRIVER_CONSOLE)
+#if defined(CONFIG_DRIVER_CONSOLE) && defined(CONFIG_BUILD_CORE_V0)
 #include "driver_console.h"
 #endif
 #include "im_config.h"
@@ -122,7 +122,7 @@ void core_v0_init(void)
     (void)hal_cpm_init();
 #endif
 
-#if defined(CONFIG_DRIVER_CONSOLE)
+#if defined(CONFIG_DRIVER_CONSOLE) && defined(CONFIG_BUILD_CORE_V0)
     (void)driver_console_init();
 #endif
 

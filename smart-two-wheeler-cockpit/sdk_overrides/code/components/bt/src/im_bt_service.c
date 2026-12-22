@@ -403,7 +403,7 @@ error_code_t im_bt_service_name_set(const char *name)
         ret = im_bt_update_config(&config);
     }
     if (ret == IM_OK) {
-        /* The active radio identity must not depend on SD persistence. Apply
+        /* The active radio identity must not depend on filesystem persistence. Apply
          * the in-memory name immediately, then report save failure separately. */
         service_apply_name(&config);
         error_code_t save_ret = im_bt_save_config();
@@ -511,7 +511,9 @@ error_code_t im_bt_service_set_enabled(bool enable)
         ret = im_bt_get_config(&config);
     }
     if (ret == IM_OK) {
-        service_apply_name(&config);
+        if (enable) {
+            service_apply_name(&config);
+        }
         ret = im_bt_status_get(&status);
     }
     service_control_busy_set(true);
@@ -529,13 +531,12 @@ error_code_t im_bt_service_set_enabled(bool enable)
     }
     if (ret == IM_OK) {
         s_initialized = true;
-        if (config.bt_enable != enable) {
-            config.bt_enable = enable;
-            ret = im_bt_update_config(&config);
-            if (ret == IM_OK) {
-                ret = im_bt_save_config();
-            }
-        }
+        /*
+         * Product panel power is a runtime state. Keep bt_enable as the
+         * boot/default capability so an intentional shutdown cannot turn the
+         * radio off permanently across the next power cycle.
+         */
+        (void)config;
     }
     service_control_busy_set(false);
     os_mutex_unlock(&s_control_lock);

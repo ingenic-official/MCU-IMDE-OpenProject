@@ -12,7 +12,7 @@ extern "C" {
 #endif
 
 /**
- * @brief Register the product SD link-key storage backend.
+ * @brief Register the product filesystem link-key storage backend.
  *
  * Called by im_bt_service_prepare() before Bluetooth is enabled. Repeating the
  * call is harmless.

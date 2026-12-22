@@ -1,0 +1,12 @@
+IMSPEED DATA PARTITION CONTENT
+version=3
+generated=2026-12-17
+filesystem=YAFFS2
+page_size=2048
+mount_point=/data
+root_contents=RAS
+theme-default=ARGB8888 1024x600 LVGL9 red-motif-2026-12
+audio=48kHz mono S16LE PCM (splash and soft turn tick)
+kws=disabled (not present)
+palm=disabled (not present)
+sdcard=disabled (filesystem /fs + /data)

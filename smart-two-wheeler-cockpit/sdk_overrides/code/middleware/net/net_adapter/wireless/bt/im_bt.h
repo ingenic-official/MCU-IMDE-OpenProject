@@ -40,7 +40,7 @@ extern "C" {
 #define IM_BT_NAME_SUFFIX_MAX 18U
 
 /** Factory local name used when no application name is configured. */
-#define IM_BT_DEFAULT_NAME "IM-BT"
+#define IM_BT_DEFAULT_NAME "IMSPEED"
 
 /** Runtime A2DP role; NONE means that no endpoint is registered. */
 typedef enum {

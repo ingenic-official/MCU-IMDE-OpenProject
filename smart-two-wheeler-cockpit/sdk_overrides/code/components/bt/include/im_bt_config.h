@@ -2,7 +2,8 @@
  * @file im_bt_config.h
  * @brief Persisted Bluetooth capability configuration.
  *
- * The configuration is a small JSON document (default /data/bt_config.json)
+ * The configuration is a small JSON document (default
+ * /data/config/bt_config.json)
  * holding the persisted "Bluetooth on" switch. Loading tolerates a missing,
  * empty or damaged file by falling back to the defaults.
  */
@@ -21,13 +22,11 @@ extern "C" {
 
 /** @brief Bluetooth configuration. */
 typedef struct {
-    bool bt_enable;       /**< Persisted switch; true starts Bluetooth at boot. */
+    bool bt_enable;       /**< Persisted boot/default capability; runtime panel
+                               power is controlled by the product service. */
     im_bt_role_t bt_role; /**< Last successful role; defaults from defconfig. */
     /** Classic local name; empty keeps the per-role factory name. */
     char bt_name[IM_BT_LOCAL_NAME_MAX];
-    /** Last securely connected Classic peer, or an all-zero address. */
-    uint8_t last_peer[IM_BT_ADDR_LEN];
-    bool last_peer_valid;
 } im_bt_config_t;
 
 /**
@@ -38,7 +37,7 @@ typedef struct {
  * call returns 0 without reading the file again.
  *
  * @param path Configuration file to load; NULL selects the default,
- *             /data/bt_config.json
+ *             /data/config/bt_config.json
  * @return IM_OK on success, IM_ERR_INVALID_PARAM for an unusable path,
  *         IM_ERR_IO when the file could not be read
  */

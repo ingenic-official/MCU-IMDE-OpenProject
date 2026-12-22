@@ -24,16 +24,16 @@
 /* LCD backlight enable, active high. */
 #define BOARD_LCD_BL             IM_GPIO_SIGNAL(IM_GPIO_PORT_A, 4U, true)
 
-/* LCD_3V3 uses an active-low PMOS switch and supplies both panel and touch. */
+/* LCD_3V3 uses an active-low PMOS switch to supply the panel rail. */
 #define BOARD_LCD_PWREN          IM_GPIO_SIGNAL(IM_GPIO_PORT_A, 3U, false)
 
-/* LCD and touch-panel reset, both active low; touch interrupt, active low. */
+/* LCD reset is active low. Touch pins remain documented but are not configured
+ * by the current product build. */
 #define BOARD_LCD_RST            IM_GPIO_SIGNAL(IM_GPIO_PORT_A, 2U, false)
 #define BOARD_TP_RST             IM_GPIO_SIGNAL(IM_GPIO_PORT_A, 13U, false)
 #define BOARD_TP_INT             IM_GPIO_SIGNAL(IM_GPIO_PORT_A, 12U, false)
 
-/* microSD card detect is active low; PB08-PB13 carry MSC0 in 4-bit mode. */
-#define BOARD_MSC_CD             IM_GPIO_SIGNAL(IM_GPIO_PORT_A, 20U, false)
+/* Removable microSD is intentionally not part of the product runtime. */
 
 /*
  * SKW6621 combo radio on MSC1:
