@@ -29,7 +29,7 @@
 | `uboot-3part.bin` | SPL + 三分区表 + V1 负载（8 MiB） | **推荐**：Workbench 烧录到 `uboot`，偏移 `0x0` |
 | `fs.yaffs2` | 只读 `/fs` YAFFS2 镜像（16,332,800 字节） | 烧录到 `fs`，偏移 `0x800000`，长度 `0x2800000` |
 | `data.yaffs2` | 可写 `/data` YAFFS2 镜像（12,288 字节） | 烧录到 `data`，偏移 `0x3000000`，长度 `0x5000000` |
-| `s10-palm-v219-efuse792-full.bin` | 128 MiB 整机镜像（未使用区填充 `0xFF`） | 仅用于支持整机烧录的工具 |
+| `s10-palm-v219-efuse792-full.bin` | 128 MiB 整机镜像（未使用区填充 `0xFF`） | 仅用于支持整机烧录的工具；因 Gitee 单附件上限 100 MB，此文件包含在 `smart-two-wheeler-cockpit-v1.0.0.zip` 内，原始文件可从 [GitHub Release](https://github.com/ingenic-official/MCU-IMDE-OpenProject/releases/tag/smart-two-wheeler-cockpit-v1.0.0) 下载 |
 | `spl_with_zero.bin` | SPL + V1 连续镜像 | 旧版整包烧录兼容；新布局请优先使用三分区或 128 MiB 整机镜像 |
 | `g32s10_v0.bin` | V0 遥测固件（已嵌入 V1） | 仅作独立参考/调试，无需单独烧录 |
 | `g32s10_v1.bin` | V1 应用负载（未含分区表） | 仅供分析，不要直接烧录到 NAND |
