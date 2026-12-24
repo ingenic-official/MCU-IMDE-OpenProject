@@ -3,81 +3,10 @@
 G32S103 EVB 上的双摄像头 USB AI 相机。固件同时运行人物/手势识别和离线
 TTS，通过 UVC 把带检测框的 MJPEG 画面发送给电脑。
 
-## 烧录与 TTS 数据分区
-
-`artifacts/` 提供可直接烧录的预编译文件：
-
-| 文件 | 烧录位置 | 说明 |
-|---|---|---|
-| `ai_camera_hub_boot.bin` | Boot 分区 | 8 MiB 固件，包含双摄、AI 识别和 UVC |
-| `data.yaffs2` | `data` 分区 | `/data` 的 YAFFS2 文件系统，包含 TTS 模型和资源 |
-
-按 `config/nand_partitions.cfg` 创建烧录计划：
-
-| 分区 | 起始地址 | 大小 | 烧录文件 |
-|---|---:|---:|---|
-| `uboot` | `0x000000` | 8 MiB | `ai_camera_hub_boot.bin` |
-| `data` | `0x800000` | 32 MiB | `data.yaffs2` |
-
-在君正烧录工具中同时选择两个分区和对应文件并烧录。首次烧录或需要恢复
-TTS 时应写入 `data`；仅升级应用固件时可只更新 Boot，但不要删除或覆盖
-现有 `data` 分区。
-
-`data.yaffs2` 挂载后包含：
-
-```text
-/data/tts/tts_model.bin
-/data/tts/tts_resource.bin
-```
-
-TTS 模型较大，运行时从 `/data` 读取，因此与 Boot 镜像分开存放。正常使用
-预编译文件的用户不需要生成文件系统。
-
-SHA-256：
-
-```text
-ai_camera_hub_boot.bin
-75ac46477f3131c94438d7e27a27b44b48006a715d78df442202579e2f69bb18
-
-data.yaffs2
-539209ed7485217ab8e7878dade25799f6606156c78341d4b75e6d3e1c0b378c
-```
-
-### 重新生成 `data.yaffs2`
-
-修改 TTS 模型或资源后，在 SDK 根目录准备：
-
-```text
-data_image/
-└── tts/
-    ├── tts_model.bin
-    └── tts_resource.bin
-```
-
-模型来源为：
-
-```text
-components/algorithm/g32s10/TNPU/tts/model_zoo/multi_voice/
-```
-
-初始化 IMDE 环境后执行：
-
-```sh
-source tools/imde/env.sh
-imde fs build --type yaffs2 \
-  --source data_image \
-  --output build/artifacts/data.yaffs2 \
-  --page-size 2048 --force
-```
-
-YAFFS2 页大小必须与 NAND 页大小一致，本项目使用 2048 字节。将生成的
-`data.yaffs2` 烧录到 `data` 分区后，其中的 `data_image/tts/...` 就是设备上的
-`/data/tts/...`。
-
 ## 功能
 
 - SC035 MIPI 与 GC0308 DVP 双摄同时采集。
-- 1120x640 NV12 拼接画布，输出 MJPEG、30 fps。
+- 1120x640 NV12 拼接画布，UVC 描述符声明 MJPEG、30 fps；画面右上角叠加 `fps:xx` 统计。
 - 人物区域检测和手势分类；OK 手势播放“欧克”，STOP 手势播放“似道蒲”。
 - USB UVC 设备名为 `S10 AI CAM`，视频格式为 MJPEG 1120x640。
 - 串口 Shell 提供 `cam`、`gesture` 和 `voice` 诊断命令。
@@ -86,10 +15,11 @@ YAFFS2 页大小必须与 NAND 页大小一致，本项目使用 2048 字节。�
 
 ```text
 ai-camera-hub/
-├── artifacts/           # 可直接烧录的 Boot 镜像和 TTS 数据镜像
+├── artifacts/           # 可直接烧录的 Boot 固件和 data 分区镜像
 ├── src/                 # 应用和摄像头、手势、TTS、UVC 实现
 ├── include/             # 对外接口
 ├── config/              # defconfig 和 NAND 分区表
+├── data/                # data.yaffs2 的源目录（/tts/*.bin）
 ├── cmake/               # SDK 接入说明
 ├── tools/               # Boot 镜像和分区打包工具
 ├── CMakeLists.txt
@@ -114,7 +44,7 @@ ai-camera-hub/
 
 ## 获取 SDK 与开发环境
 
-本仓库包含 AI Camera Hub 应用代码、Boot 镜像和 TTS 数据镜像；二次开发
+本仓库包含 AI Camera Hub 应用代码、配置、TTS 运行时资源和预编译固件，
 需要搭配君正官方的
 [`MCU-IMDE-SDK`](https://github.com/ingenic-official/MCU-IMDE-SDK) 构建。
 SDK 已包含 IMDE 开发环境，不需要单独安装。
@@ -159,25 +89,89 @@ python ai-camera-hub/tools/build.py --configure
 `imde-extension.json`。如果工作副本来自其他目录，重新执行配置，使
 `.imde/kconfig/extensions.Kconfig` 指向当前副本。
 
-成功构建后生成：
+构建脚本把 CMake 的原始输出放在 `build/ai-camera-hub/artifacts/`，并在构建完成后
+自动同步到 `ai-camera-hub/artifacts/`，同时生成 `SHA256SUMS.txt`：
 
 ```text
-build/ai-camera-hub/artifacts/g32s10_v1.elf
-build/ai-camera-hub/artifacts/g32s10_v1.bin
-build/ai-camera-hub/artifacts/nand_partitions.bin
-build/ai-camera-hub/artifacts/ai_camera_hub_boot.bin
+ai-camera-hub/artifacts/ai_camera_hub_boot.bin
+ai-camera-hub/artifacts/data.yaffs2
+ai-camera-hub/artifacts/nand_partitions.bin
+ai-camera-hub/artifacts/g32s10_v1.elf
+ai-camera-hub/artifacts/g32s10_v1.bin
+ai-camera-hub/artifacts/g32s10_v1.map
+ai-camera-hub/artifacts/g32s10_v1_prelink.elf
+ai-camera-hub/artifacts/g32s10_v1_prelink.map
+ai-camera-hub/artifacts/spl_with_zero.bin
+ai-camera-hub/artifacts/SHA256SUMS.txt
 ```
 
-烧录使用 `ai_camera_hub_boot.bin`，对应 8 MiB Boot 分区。只更新 Boot
-时，烧录计划必须同时保留 `uboot` 和 `data` 分区，否则重启后 `/data` 无法
-挂载。
+`build.py`/`build.sh` 同时生成 Boot 与数据分区镜像：
+
+| 分区 | 镜像 | 烧录地址 | 分区大小 |
+| --- | --- | --- | --- |
+| `uboot` | `ai_camera_hub_boot.bin` | `0x000000` | 8 MiB |
+| `data` | `data.yaffs2` | `0x00800000` | 32 MiB |
+
+`data.yaffs2` 使用 2048 字节页、带内标签的 YAFFS2，适配 EVB 上的
+`FS35SQA001G` SPI NAND。烧录时两个分区都需要；只更新 Boot 不会补齐
+`/data` 中的 TTS 资源。
+
+`ai-camera-hub/artifacts/` 中的产物已纳入仓库发布目录，因此可以随源码一起
+上传；对外提供固件时，
+将 `ai_camera_hub_boot.bin`、`data.yaffs2` 和 `SHA256SUMS.txt` 作为同一个
+Release 附件发布。
+
+当前预编译产物的 SHA-256 为：
+
+```text
+48d94ca4f973f1c4b7574b46662cb7b077f94c53849b18fbcb98b3b4e036afd8  ai_camera_hub_boot.bin
+dd551f6a97f7e267378bb3ecd4f1ffa7e55d36ddc379b6461905126223f14a3a  data.yaffs2
+```
 
 ## `/data` 资源
 
-合并检测模型由 CMake 从 SDK 的
+以下 TTS 文件需要放入设备 `/data`：
+
+```text
+/data/tts/tts_model.bin
+/data/tts/tts_resource.bin
+```
+
+SDK 中的候选源文件位于：
+
+```text
+components/algorithm/g32s10/TNPU/tts/model_zoo/multi_voice/tts_model.bin
+components/algorithm/g32s10/TNPU/tts/model_zoo/multi_voice/tts_resource.bin
+```
+
+固件在运行时读取这些文件，不将其嵌入 Boot 镜像。合并检测模型由 CMake
+从 SDK 的
 `components/algorithm/g32s10/TNPU/multi_obj_det/model/s10_multi_person_ges_reid.mgk`
-编入固件，不需要复制到 `/data`。`/data/ai/ok_w640_h480_5.nv12` 仅用于
-离线 `gesture image` 诊断，正常使用 UVC 和实时识别时不需要。
+编入固件，不需要复制到 `/data`。
+
+仓库的 `data/tts/` 就是从 SDK 的 `model_zoo/multi_voice` 复制的运行时
+资源。`tools/build.py` 和 `tools/build.sh` 会把它重新打包成
+`ai-camera-hub/artifacts/data.yaffs2`。若只更新资源，可以单独重建：
+
+```powershell
+python tools/imde/imde.py fs build --type yaffs2 `
+  --source ai-camera-hub/data `
+  --output ai-camera-hub/artifacts/data.yaffs2 `
+  --page-size 2048 --force
+```
+
+镜像生成后必须检查结构：
+
+```powershell
+python tools/imde/imde.py fs inspect `
+  ai-camera-hub/artifacts/data.yaffs2 --type yaffs2 `
+  --page-size 2048 --json
+```
+
+`/data/ai/ok_w640_h480_5.nv12` 仅用于离线 `gesture image` 诊断，正常使用
+UVC 和实时识别时不需要。`data/tts/*.bin` 与预编译固件已按项目负责人确认
+允许随仓库提交；对外发布时仍应在 GitHub Release 中记录版本、SHA-256 和
+对应 SDK 版本。
 
 ## 串口命令
 
@@ -195,19 +189,22 @@ gesture status
 voice <text...>
 ```
 
-`cam status` 的 `frames` 持续增长，才表示主机已经真正开始接收视频。
+`cam status` 的 `frames` 持续增长，才表示主机已经真正开始接收视频；
+`PREVIEW` 模式下 `frames` 只表示 JPEG 编码帧数，不代表主机收到视频。
+状态中的 `fps` 是最近 3 秒窗口的输出循环帧率（在 JPEG 编码前更新），不是描述符声明值。
 
 ## 验证条件
 
 - 构建无错误，生成 8 MiB `ai_camera_hub_boot.bin`。
+- `ai-camera-hub/artifacts/SHA256SUMS.txt` 与同目录文件一致。
 - 电脑摄像头列表出现 `S10 AI CAM`。
 - 画面为左右双摄拼接、带人物/手势框。
-- `cam status` 显示流状态且帧计数持续增长。
+- `cam status` 显示流状态、`fps` 与帧计数持续增长。
 - OK 和 STOP 手势分别触发对应语音。
 
 ## 许可证
 
 除另有说明外，本仓库中包含的原创源代码、配置和文档均按 Apache-2.0 许可
-协议发布。第三方组件及预编译固件中的 TTS 模型和语音资源适用其各自许可
-证，不属于本仓库原创代码的 Apache-2.0 授权范围。详情见 [NOTICE](NOTICE)
-和 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+协议发布。第三方组件仍受其各自许可证约束。`data/tts/` 中的 TTS 模型和
+语音资源以及编入固件的检测模型不属于 Apache-2.0 授权范围。详情见
+[NOTICE](NOTICE) 和 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

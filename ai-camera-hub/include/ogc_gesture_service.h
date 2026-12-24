@@ -49,7 +49,9 @@ typedef enum {
 } ogc_gesture_trigger_t;
 
 error_code_t ogc_gesture_start(void);
+error_code_t ogc_gesture_start_with_tts(void);
 error_code_t ogc_gesture_wait_ready(uint32_t timeout_ms);
+error_code_t ogc_gesture_wait_tts_ready(uint32_t timeout_ms);
 void ogc_gesture_stop(void);
 void ogc_gesture_poll(void);
 void ogc_gesture_status(char *buffer, size_t capacity);
@@ -70,7 +72,6 @@ error_code_t ogc_gesture_test_image(const char *path);
 error_code_t ogc_gesture_test_image_confirm(const char *path);
 bool ogc_gesture_test_image_ready(void);
 bool ogc_gesture_request_speak(const char *text);
-void ogc_gesture_tts_start_after_uvc(void);
 bool ogc_gesture_get_tts_enabled(void);
 void ogc_gesture_set_tts_enabled(bool enabled);
 bool ogc_gesture_get_overlay_enabled(void);
