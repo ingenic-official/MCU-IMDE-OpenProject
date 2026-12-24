@@ -25,7 +25,6 @@
 
 #include "im_cache.h"
 #include "im_vf_graph.h"
-#include "im_vf_i2d.h"
 #include "im_vf_jpege.h"
 #include "im_vf_osd.h"
 #include "ogc_camera.h"
@@ -49,9 +48,17 @@
 #define UVC_TX_TIMEOUT_MS 2000U
 #define UVC_QP 30U
 #define UVC_SLOT_COUNT 2U
-#define UVC_GESTURE_SUBMIT_EVERY 6U
-#define UVC_IDLE_FPS 5U
-#define UVC_IDLE_FRAME_SKIP 10U
+/* 30 fps / 2 = 15 Hz (~67 ms), inside the 700 ms confirmation window. */
+#define UVC_GESTURE_SUBMIT_EVERY_FRAMES 2U
+#define UVC_FPS_WINDOW_US 3000000ULL
+#define UVC_US_PER_SECOND 1000000ULL
+#define UVC_FPS_TEXT_SCALE 2U
+#define UVC_FPS_TEXT_GAP 1U
+#define UVC_FPS_TEXT_MARGIN 10U
+#define UVC_FPS_TEXT_ROWS 7U
+#define UVC_FPS_TEXT_COLOR 150U
+#define UVC_FPS_TEXT_U_COLOR 44U
+#define UVC_FPS_TEXT_V_COLOR 21U
 #define UVC_GRAPH_OPEN_RETRIES 3U
 #define UVC_GRAPH_RETRY_DELAY_MS 200U
 #define UVC_CAMERA_THREAD_STACK_KB 16U
@@ -68,8 +75,12 @@ typedef enum {
 typedef enum {
     UVC_TRANSFORM_NONE = 0,
     UVC_TRANSFORM_MIRROR_H,
-    UVC_TRANSFORM_ROTATE_CCW,
 } ogc_uvc_transform_t;
+
+typedef struct {
+    uint8_t width;
+    uint8_t rows[UVC_FPS_TEXT_ROWS];
+} ogc_uvc_fps_glyph_t;
 
 typedef struct {
     const char *name;
@@ -78,6 +89,7 @@ typedef struct {
     uint32_t dst_x;
     uint32_t dst_y;
     ogc_uvc_transform_t transform;
+    bool i2d_rotated;
     im_vf_subscriber_t *subscriber;
     uint32_t generation;
     uint32_t consumed_generation;
@@ -92,6 +104,7 @@ static ogc_uvc_slot_t s_slots[UVC_SLOT_COUNT] = {
     {
         .name = "GC0308",
         .camera_index = OGC_CAMERA_INDEX_CIM1,
+        .i2d_rotated = true,
     },
 };
 
@@ -125,7 +138,10 @@ static volatile uint32_t s_active_slots = UVC_SLOT_COUNT;
 static uint32_t s_active_indices[UVC_SLOT_COUNT];
 static volatile uint32_t s_frames;
 static volatile int32_t s_error;
-static uint32_t s_gesture_submit_count;
+static volatile uint32_t s_gesture_submit_frame_count;
+static uint64_t s_fps_window_start_us;
+static uint32_t s_fps_window_frames;
+static uint32_t s_fps_value;
 
 static const unsigned int s_uvc_fps[] = {UVC_FPS};
 static struct uvc_frame_config s_frame_config;
@@ -138,6 +154,27 @@ static const struct gadget_id s_usb_id = {
 
 static void ogc_uvc_blit_image(const ogc_uvc_slot_t *slot,
                                const im_vf_image_t *image);
+static void ogc_uvc_blit_mirrored(const ogc_uvc_slot_t *slot,
+                                  const im_vf_image_t *image);
+
+static void ogc_uvc_mirror_row(uint8_t *dst, const uint8_t *src,
+                               uint32_t width)
+{
+    const uint32_t *src_words = (const uint32_t *)src;
+    uint32_t *dst_words = (uint32_t *)dst;
+    uint32_t words = width / 4U;
+    uint32_t x;
+
+    for (x = 0U; x < words; x++) {
+        uint32_t value = src_words[words - 1U - x];
+
+        value = ((value & 0x000000FFU) << 24) |
+                ((value & 0x0000FF00U) << 8) |
+                ((value & 0x00FF0000U) >> 8) |
+                ((value & 0xFF000000U) >> 24);
+        dst_words[x] = value;
+    }
+}
 
 static error_code_t ogc_uvc_allocate_buffers(void)
 {
@@ -179,7 +216,7 @@ static void ogc_uvc_configure_mode(ogc_uvc_mode_t mode)
     s_slots[0].transform = UVC_TRANSFORM_MIRROR_H;
     s_slots[1].dst_x = 0U;
     s_slots[1].dst_y = 0U;
-    s_slots[1].transform = UVC_TRANSFORM_ROTATE_CCW;
+    s_slots[1].transform = UVC_TRANSFORM_NONE;
 
     switch (mode) {
     case OGC_UVC_MODE_CIM0:
@@ -201,10 +238,7 @@ static void ogc_uvc_configure_mode(ogc_uvc_mode_t mode)
         s_active_slots = UVC_SLOT_COUNT;
         s_active_indices[0] = 0U;
         s_active_indices[1] = 1U;
-        /*
-         * SC035 stays 640x480 and is vertically centered. GC0308 remains a
-         * 640x480 IMVF RAW frame and is rotated into the canvas below.
-         */
+        /* SC035 stays 640x480 landscape, centered vertically on the left. */
         s_slots[0].dst_x = 0U;
         s_slots[0].dst_y = (UVC_DUAL_HEIGHT - UVC_SENSOR_HEIGHT) / 2U;
         s_slots[1].dst_x = UVC_SENSOR_WIDTH;
@@ -339,6 +373,8 @@ static int ogc_uvc_frame_cb(const im_vf_frame_t *frame, void *user_data)
     ogc_uvc_slot_t *slot = (ogc_uvc_slot_t *)user_data;
     uint32_t expected_width;
     uint32_t expected_height;
+    im_vf_frame_type_t expected_type;
+    bool submit_gesture = false;
 
     if ((slot == NULL) || (frame == NULL) ||
         (frame->image.vaddr[0] == NULL) ||
@@ -346,12 +382,15 @@ static int ogc_uvc_frame_cb(const im_vf_frame_t *frame, void *user_data)
         return IM_VF_ERR_INVALID_ARG;
     }
 
-    /* The graph publishes RAW camera frames; any geometry change is done
-     * either by direct I2D composition or by the CPU fallback below. */
-    expected_width = UVC_SENSOR_WIDTH;
-    expected_height = UVC_SENSOR_HEIGHT;
+    expected_width = slot->i2d_rotated ?
+                     UVC_CIM1_WIDTH : UVC_SENSOR_WIDTH;
+    expected_height = slot->i2d_rotated ?
+                      UVC_CIM1_HEIGHT : UVC_SENSOR_HEIGHT;
+    expected_type = slot->i2d_rotated ?
+                    IM_VF_FRAME_I2D : IM_VF_FRAME_CAM_RAW;
     if ((frame->camera_id != slot->camera_index) ||
         (frame->image.format != IM_VF_FMT_NV12) ||
+        (frame->frame_type != expected_type) ||
         (frame->image.width != expected_width) ||
         (frame->image.height != expected_height) ||
         (frame->image.stride[0] < expected_width) ||
@@ -368,18 +407,32 @@ static int ogc_uvc_frame_cb(const im_vf_frame_t *frame, void *user_data)
         return IM_VF_ERR_NOT_SUPPORTED;
     }
 
-    if (!s_accept_frames) {
+    if (!s_accept_frames || (!s_stream_on && !s_preview_mode)) {
         return IM_VF_OK;
     }
 
+    /*
+     * Stop processing immediately if the host closes the stream while this
+     * callback is waiting for the canvas lock. Re-checking under the lock
+     * prevents a late frame from resurrecting an idle pipeline.
+     */
     os_mutex_lock(&s_canvas_mutex);
-    ogc_uvc_blit_image(slot, &frame->image);
-    if (frame->frame_type == IM_VF_FRAME_CAM_RAW &&
-        (slot->camera_index == OGC_CAMERA_INDEX_CIM0) &&
-        ((s_gesture_submit_count++ %
-          (s_stream_on ? UVC_GESTURE_SUBMIT_EVERY :
-                         UVC_IDLE_FRAME_SKIP)) == 0U)) {
-        (void)ogc_gesture_submit_frame(frame);
+    if (!s_accept_frames || (!s_stream_on && !s_preview_mode)) {
+        os_mutex_unlock(&s_canvas_mutex);
+        return IM_VF_OK;
+    }
+    if (slot->transform == UVC_TRANSFORM_MIRROR_H) {
+        ogc_uvc_blit_mirrored(slot, &frame->image);
+    } else {
+        ogc_uvc_blit_image(slot, &frame->image);
+    }
+    if (slot->camera_index == OGC_CAMERA_INDEX_CIM0) {
+        s_gesture_submit_frame_count++;
+        if (s_gesture_submit_frame_count >=
+            UVC_GESTURE_SUBMIT_EVERY_FRAMES) {
+            s_gesture_submit_frame_count = 0U;
+            submit_gesture = true;
+        }
     }
     slot->generation++;
     slot->layout_valid = true;
@@ -387,6 +440,10 @@ static int ogc_uvc_frame_cb(const im_vf_frame_t *frame, void *user_data)
 
     if (s_thread != NULL) {
         os_thread_wakeup(s_thread);
+    }
+    if (submit_gesture && s_accept_frames &&
+        (s_stream_on || s_preview_mode)) {
+        (void)ogc_gesture_submit_frame(frame);
     }
     return IM_VF_OK;
 }
@@ -404,6 +461,7 @@ static void ogc_uvc_drop_pending(void)
     for (index = 0U; index < UVC_SLOT_COUNT; index++) {
         s_slots[index].generation = 0U;
         s_slots[index].consumed_generation = 0U;
+        s_slots[index].layout_valid = false;
     }
 }
 
@@ -422,7 +480,7 @@ static void ogc_uvc_fill_graph_cfg(im_vf_graph_cfg_t *cfg)
     im_vf_stream_cfg_t *stream;
 
     memset(cfg, 0, sizeof(*cfg));
-    cfg->i2d_pool_depth = 0U;
+    cfg->i2d_pool_depth = 1U;
     cfg->scaler_pool_depth = 0U;
     cfg->stream_count = (uint8_t)s_active_slots;
     cfg->display_count = 0U;
@@ -441,11 +499,13 @@ static void ogc_uvc_fill_graph_cfg(im_vf_graph_cfg_t *cfg)
          * Keep both sensors at their normal capture rate. GC0308 cannot be
          * asked for an arbitrarily low FPS: its 12-bit vertical-blank field
          * rejects the request and makes the second camera fail to open.
-         * Idle load is reduced at the subscriber and gesture-submit edges.
+         * Idle load is reduced by skipping canvas composition and AI submit.
          */
         stream->camera.fps = UVC_FPS;
         stream->camera.thread_stack_kb = UVC_CAMERA_THREAD_STACK_KB;
-        stream->i2d.enable = false;
+        stream->i2d.enable = slot->i2d_rotated;
+        stream->i2d.rotation = IM_VF_ROT_270;
+        stream->i2d.dst_format = IM_VF_FMT_INVALID;
         stream->scaler.enable = false;
         stream->cache_display_frame = false;
     }
@@ -461,9 +521,16 @@ static error_code_t ogc_uvc_subscribe_slot(ogc_uvc_slot_t *slot)
     (void)snprintf(cfg.name, sizeof(cfg.name), "ogc_%s",
                    slot->name);
     cfg.stream_id = slot->stream_id;
-    cfg.frame_type = IM_VF_FRAME_CAM_RAW;
+    cfg.frame_type = slot->i2d_rotated ?
+                     IM_VF_FRAME_I2D : IM_VF_FRAME_CAM_RAW;
     cfg.delivery = IM_VF_DELIVERY_REF_SHORT;
-    cfg.target_fps = s_stream_on ? UVC_FPS : UVC_IDLE_FPS;
+    /*
+     * The subscription is created before the host opens the UVC stream.
+     * Deliver every camera frame so a later SET_INTERFACE is not stuck at an
+     * idle throttle copied into the subscriber at startup. Gesture input is
+     * decimated independently in ogc_uvc_frame_cb().
+     */
+    cfg.target_fps = 0U;
     cfg.frame_cb = ogc_uvc_frame_cb;
     cfg.user_data = slot;
 
@@ -501,20 +568,17 @@ static error_code_t ogc_uvc_graph_start_once(void)
         }
     }
 
-    s_accept_frames = true;
     ret = im_vf_graph_start(s_graph);
     if (ret != IM_VF_OK) {
-        s_accept_frames = false;
         IM_LOGE("uvc: IMVF graph start failed ret=%d", ret);
         return IM_ERR_NOT_READY;
     }
-    ogc_gesture_tts_start_after_uvc();
+    s_accept_frames = true;
     return IM_OK;
 }
 
 static error_code_t ogc_uvc_close_graph(void)
 {
-    error_code_t i2d_ret = IM_OK;
     int ret;
 
     s_accept_frames = false;
@@ -528,7 +592,7 @@ static error_code_t ogc_uvc_close_graph(void)
         s_slots[0].subscriber = NULL;
         s_slots[1].subscriber = NULL;
     }
-    return i2d_ret;
+    return IM_OK;
 }
 
 static error_code_t ogc_uvc_open_all(void)
@@ -584,11 +648,11 @@ static error_code_t ogc_uvc_open_all(void)
 
         IM_LOGI("uvc: IMVF %s ready %s at (%u,%u) compose=%s",
                 slot->name,
-                slot->transform == UVC_TRANSFORM_ROTATE_CCW ?
-                "640x480" : "640x480",
+                slot->i2d_rotated ?
+                "480x640 CCW" : "640x480",
                 (unsigned int)slot->dst_x,
                 (unsigned int)slot->dst_y,
-                "cpu");
+                slot->i2d_rotated ? "i2d" : "cpu");
     }
     return IM_OK;
 }
@@ -596,8 +660,8 @@ static error_code_t ogc_uvc_open_all(void)
 static void ogc_uvc_blit_image(const ogc_uvc_slot_t *slot,
                                const im_vf_image_t *image)
 {
-    uint32_t src_width = UVC_SENSOR_WIDTH;
-    uint32_t src_height = UVC_SENSOR_HEIGHT;
+    uint32_t src_width;
+    uint32_t src_height;
     uint32_t y;
     const uint8_t *source;
     const uint8_t *source_uv;
@@ -608,103 +672,60 @@ static void ogc_uvc_blit_image(const ogc_uvc_slot_t *slot,
     }
     source = image->vaddr[0];
     source_uv = image->vaddr[1];
+    src_width = slot->i2d_rotated ? UVC_CIM1_WIDTH : UVC_SENSOR_WIDTH;
+    src_height = slot->i2d_rotated ? UVC_CIM1_HEIGHT : UVC_SENSOR_HEIGHT;
 
-    if (slot->transform == UVC_TRANSFORM_NONE) {
-        for (y = 0U; y < src_height; y++) {
-            const uint8_t *src_y =
-                source + ((uint64_t)y * image->stride[0]);
-            uint8_t *dst_y = s_canvas +
-                ((uint64_t)(slot->dst_y + y) * s_output_width) +
-                slot->dst_x;
+    for (y = 0U; y < src_height; y++) {
+        const uint8_t *src_y =
+            source + ((uint64_t)y * image->stride[0]);
+        uint8_t *dst_y = s_canvas +
+            ((uint64_t)(slot->dst_y + y) * s_output_width) +
+            slot->dst_x;
 
-            memcpy(dst_y, src_y, src_width);
-        }
-        for (y = 0U; y < (src_height / 2U); y++) {
-            const uint8_t *src_uv =
-                source_uv + ((uint64_t)y * image->stride[1]);
-            uint8_t *dst_uv = s_canvas +
-                (s_output_width * s_output_height) +
-                ((uint64_t)((slot->dst_y / 2U) + y) *
-                 s_output_width) + slot->dst_x;
+        memcpy(dst_y, src_y, src_width);
+    }
+    for (y = 0U; y < (src_height / 2U); y++) {
+        const uint8_t *src_uv =
+            source_uv + ((uint64_t)y * image->stride[1]);
+        uint8_t *dst_uv = s_canvas +
+            (s_output_width * s_output_height) +
+            ((uint64_t)((slot->dst_y / 2U) + y) *
+             s_output_width) + slot->dst_x;
 
-            memcpy(dst_uv, src_uv, src_width);
-        }
+        memcpy(dst_uv, src_uv, src_width);
+    }
+}
+
+static void ogc_uvc_blit_mirrored(const ogc_uvc_slot_t *slot,
+                                  const im_vf_image_t *image)
+{
+    uint32_t y;
+    const uint8_t *source;
+    const uint8_t *source_uv;
+
+    if ((slot == NULL) || (image == NULL) ||
+        (image->vaddr[0] == NULL) || (image->vaddr[1] == NULL)) {
         return;
     }
+    source = image->vaddr[0];
+    source_uv = image->vaddr[1];
+    for (y = 0U; y < UVC_SENSOR_HEIGHT; y++) {
+        const uint8_t *src_row =
+            source + ((uint64_t)y * image->stride[0]);
+        uint8_t *dst_row = s_canvas +
+            ((uint64_t)(slot->dst_y + y) * s_output_width) + slot->dst_x;
 
-    if (slot->transform == UVC_TRANSFORM_ROTATE_CCW) {
-        uint32_t dst_width = src_height;
-        uint32_t dst_height = src_width;
-
-        /*
-         * NV12 CCW rotation. Destination Y (x,y) maps to source
-         * (src_width - 1 - y, x). Each destination UV pair covers a 2x2 block
-         * and maps to one source UV pair.
-         */
-        for (y = 0U; y < dst_height; y++) {
-            uint32_t src_x = src_width - 1U - y;
-            uint8_t *dst_row = s_canvas +
-                ((uint64_t)(slot->dst_y + y) * s_output_width) +
-                slot->dst_x;
-            uint32_t x;
-
-            for (x = 0U; x < dst_width; x++) {
-                const uint8_t *src_row =
-                    source + ((uint64_t)x * image->stride[0]);
-
-                dst_row[x] = src_row[src_x];
-            }
-        }
-        for (y = 0U; y < (dst_height / 2U); y++) {
-            uint32_t src_pair_x = (src_width / 2U) - 1U - y;
-            uint8_t *dst_uv = s_canvas +
-                (s_output_width * s_output_height) +
-                ((uint64_t)((slot->dst_y / 2U) + y) *
-                 s_output_width) + slot->dst_x;
-            uint32_t pair;
-
-            for (pair = 0U; pair < (dst_width / 2U); pair++) {
-                const uint8_t *src_uv_row =
-                    source_uv + ((uint64_t)pair * image->stride[1]);
-
-                dst_uv[pair * 2U] = src_uv_row[src_pair_x * 2U];
-                dst_uv[pair * 2U + 1U] =
-                    src_uv_row[src_pair_x * 2U + 1U];
-            }
-        }
-        return;
+        ogc_uvc_mirror_row(dst_row, src_row, UVC_SENSOR_WIDTH);
     }
+    for (y = 0U; y < (UVC_SENSOR_HEIGHT / 2U); y++) {
+        const uint8_t *src_uv =
+            source_uv + ((uint64_t)y * image->stride[1]);
+        uint8_t *dst_uv = s_canvas +
+            (s_output_width * s_output_height) +
+            ((uint64_t)((slot->dst_y / 2U) + y) * s_output_width) +
+            slot->dst_x;
 
-    if (slot->transform == UVC_TRANSFORM_MIRROR_H) {
-        for (y = 0U; y < src_height; y++) {
-            const uint8_t *src_row =
-                source + ((uint64_t)y * image->stride[0]);
-            uint8_t *dst_row = s_canvas +
-                ((uint64_t)(slot->dst_y + y) * s_output_width) +
-                slot->dst_x;
-            uint32_t x;
-
-            for (x = 0U; x < src_width; x++) {
-                dst_row[x] = src_row[src_width - 1U - x];
-            }
-        }
-        for (y = 0U; y < (src_height / 2U); y++) {
-            const uint8_t *src_uv =
-                source_uv + ((uint64_t)y * image->stride[1]);
-            uint8_t *dst_uv = s_canvas +
-                (s_output_width * s_output_height) +
-                ((uint64_t)((slot->dst_y / 2U) + y) * s_output_width) +
-                slot->dst_x;
-            uint32_t pair;
-
-            for (pair = 0U; pair < (src_width / 2U); pair++) {
-                uint32_t source_pair = (src_width / 2U) - 1U - pair;
-
-                dst_uv[pair * 2U] = src_uv[source_pair * 2U];
-                dst_uv[pair * 2U + 1U] = src_uv[source_pair * 2U + 1U];
-            }
-        }
-        return;
+        ogc_uvc_mirror_row(dst_uv, src_uv, UVC_SENSOR_WIDTH);
     }
 }
 
@@ -745,6 +766,8 @@ static void ogc_uvc_draw_one_box(const ogc_uvc_slot_t *slot,
     im_vf_osd_box_t osd_box;
     int left;
     int right;
+    int top;
+    int bottom;
 
     if ((slot == NULL) ||
         (box[2] <= box[0]) || (box[3] <= box[1])) {
@@ -753,14 +776,16 @@ static void ogc_uvc_draw_one_box(const ogc_uvc_slot_t *slot,
 
     left = box[0];
     right = box[2];
+    top = box[1];
+    bottom = box[3];
     if (slot->transform == UVC_TRANSFORM_MIRROR_H) {
         left = (int)UVC_SENSOR_WIDTH - 1 - box[2];
         right = (int)UVC_SENSOR_WIDTH - 1 - box[0];
     }
     osd_box.x = (int)slot->dst_x + left;
-    osd_box.y = (int)slot->dst_y + box[1];
+    osd_box.y = (int)slot->dst_y + top;
     osd_box.width = right - left + 1;
-    osd_box.height = box[3] - box[1] + 1;
+    osd_box.height = bottom - top + 1;
     osd_box.color = color;
     osd_box.valid = true;
 
@@ -786,6 +811,137 @@ static void ogc_uvc_draw_gesture_overlay(void)
     if (overlay.hand_valid) {
         ogc_uvc_draw_one_box(slot, overlay.hand_box,
                              IM_VF_OSD_COLOR_RED, 3U);
+    }
+}
+
+static const ogc_uvc_fps_glyph_t s_uvc_fps_digits[10] = {
+    {5U, {0x0EU, 0x11U, 0x13U, 0x15U, 0x19U, 0x11U, 0x0EU}},
+    {5U, {0x04U, 0x0CU, 0x04U, 0x04U, 0x04U, 0x04U, 0x0EU}},
+    {5U, {0x0EU, 0x11U, 0x01U, 0x02U, 0x04U, 0x08U, 0x1FU}},
+    {5U, {0x1EU, 0x01U, 0x01U, 0x0EU, 0x01U, 0x01U, 0x1EU}},
+    {5U, {0x02U, 0x06U, 0x0AU, 0x12U, 0x1FU, 0x02U, 0x02U}},
+    {5U, {0x1FU, 0x10U, 0x10U, 0x1EU, 0x01U, 0x01U, 0x1EU}},
+    {5U, {0x0EU, 0x10U, 0x10U, 0x1EU, 0x11U, 0x11U, 0x0EU}},
+    {5U, {0x1FU, 0x01U, 0x02U, 0x04U, 0x08U, 0x08U, 0x08U}},
+    {5U, {0x0EU, 0x11U, 0x11U, 0x0EU, 0x11U, 0x11U, 0x0EU}},
+    {5U, {0x0EU, 0x11U, 0x11U, 0x0FU, 0x01U, 0x01U, 0x0EU}},
+};
+static const ogc_uvc_fps_glyph_t s_uvc_fps_f = {
+    5U, {0x1FU, 0x10U, 0x10U, 0x1EU, 0x10U, 0x10U, 0x10U},
+};
+static const ogc_uvc_fps_glyph_t s_uvc_fps_p = {
+    5U, {0x1EU, 0x11U, 0x11U, 0x1EU, 0x10U, 0x10U, 0x10U},
+};
+static const ogc_uvc_fps_glyph_t s_uvc_fps_s = {
+    5U, {0x0FU, 0x10U, 0x10U, 0x0EU, 0x01U, 0x01U, 0x1EU},
+};
+static const ogc_uvc_fps_glyph_t s_uvc_fps_colon = {
+    5U, {0x00U, 0x01U, 0x01U, 0x00U, 0x01U, 0x01U, 0x00U},
+};
+
+static void ogc_uvc_update_fps(void)
+{
+    uint64_t now_us = (uint64_t)sys_time_get_us();
+    uint64_t elapsed_us;
+
+    if (s_fps_window_start_us == 0U) {
+        s_fps_window_start_us = now_us;
+        s_fps_window_frames = 0U;
+        return;
+    }
+    elapsed_us = now_us - s_fps_window_start_us;
+    if (elapsed_us > (UVC_FPS_WINDOW_US * 2U)) {
+        s_fps_window_start_us = now_us;
+        s_fps_window_frames = 0U;
+        s_fps_value = 0U;
+        return;
+    }
+    s_fps_window_frames++;
+    if (elapsed_us >= UVC_FPS_WINDOW_US) {
+        s_fps_value = (uint32_t)(((uint64_t)s_fps_window_frames *
+                                  UVC_US_PER_SECOND + elapsed_us / 2U) /
+                                 elapsed_us);
+        s_fps_window_start_us = now_us;
+        s_fps_window_frames = 0U;
+    }
+}
+
+static void ogc_uvc_draw_fps_glyph(const ogc_uvc_fps_glyph_t *glyph,
+                                   uint32_t x, uint32_t y, uint8_t color)
+{
+    uint32_t color_word = (uint32_t)color * 0x01010101U;
+    uint32_t uv_color_word =
+        (uint32_t)UVC_FPS_TEXT_U_COLOR |
+        ((uint32_t)UVC_FPS_TEXT_V_COLOR << 8U) |
+        ((uint32_t)UVC_FPS_TEXT_U_COLOR << 16U) |
+        ((uint32_t)UVC_FPS_TEXT_V_COLOR << 24U);
+    uint32_t row;
+    uint32_t col;
+    uint32_t dy;
+
+    for (row = 0U; row < UVC_FPS_TEXT_ROWS; row++) {
+        for (col = 0U; col < glyph->width; col++) {
+            uint32_t bit = 1U << (glyph->width - 1U - col);
+
+            if ((glyph->rows[row] & bit) == 0U) {
+                continue;
+            }
+            for (dy = 0U; dy < UVC_FPS_TEXT_SCALE; dy += 2U) {
+                uint32_t dst_y = y + (row * UVC_FPS_TEXT_SCALE) + dy;
+                uint32_t dst_x = x + (col * UVC_FPS_TEXT_SCALE);
+                uint32_t uv_dst_y = dst_y / 2U;
+                uint32_t uv_dst_x = dst_x & ~1U;
+
+                *(uint32_t *)(s_canvas + (dst_y * s_output_width) + dst_x) =
+                    color_word;
+                *(uint32_t *)(s_canvas +
+                    ((dst_y + 1U) * s_output_width) + dst_x) = color_word;
+                *(uint32_t *)(s_canvas +
+                    (s_output_width * s_output_height) +
+                    (uv_dst_y * s_output_width) + uv_dst_x) = uv_color_word;
+            }
+        }
+    }
+}
+
+static void ogc_uvc_draw_fps_overlay(void)
+{
+    const ogc_uvc_fps_glyph_t *glyphs[6];
+    uint32_t fps = s_fps_value;
+    uint32_t gap = UVC_FPS_TEXT_GAP * UVC_FPS_TEXT_SCALE;
+    uint32_t text_width = 0U;
+    uint32_t region_width;
+    uint32_t region_x;
+    uint32_t region_y = UVC_FPS_TEXT_MARGIN;
+    uint32_t index;
+
+    if (fps > 99U) {
+        fps = 99U;
+    }
+    glyphs[0] = &s_uvc_fps_f;
+    glyphs[1] = &s_uvc_fps_p;
+    glyphs[2] = &s_uvc_fps_s;
+    glyphs[3] = &s_uvc_fps_colon;
+    glyphs[4] = &s_uvc_fps_digits[(fps / 10U) % 10U];
+    glyphs[5] = &s_uvc_fps_digits[fps % 10U];
+
+    for (index = 0U; index < 6U; index++) {
+        text_width += glyphs[index]->width * UVC_FPS_TEXT_SCALE;
+        if (index != 5U) {
+            text_width += gap;
+        }
+    }
+    region_width = ((text_width + 3U) & ~3U) + 4U;
+    region_x = (s_output_width - region_width) & ~3U;
+
+    {
+        uint32_t text_x = region_x + 2U;
+
+        for (index = 0U; index < 6U; index++) {
+            ogc_uvc_draw_fps_glyph(glyphs[index], text_x,
+                                   region_y + 1U, UVC_FPS_TEXT_COLOR);
+            text_x += (glyphs[index]->width * UVC_FPS_TEXT_SCALE) + gap;
+        }
     }
 }
 
@@ -832,7 +988,13 @@ static error_code_t ogc_uvc_compose_and_send(void)
         return IM_ERR_TIMEOUT;
     }
     os_mutex_lock(&s_canvas_mutex);
+    if (!s_stream_on && !s_preview_mode) {
+        os_mutex_unlock(&s_canvas_mutex);
+        return IM_ERR_INVALID_STATE;
+    }
+    ogc_uvc_update_fps();
     ogc_uvc_draw_gesture_overlay();
+    ogc_uvc_draw_fps_overlay();
     ret = ogc_uvc_encode_jpeg(&output_size);
     os_mutex_unlock(&s_canvas_mutex);
     if (ret != IM_OK) {
@@ -878,11 +1040,15 @@ static void ogc_uvc_worker(void *arg)
 {
     error_code_t ret;
     uint32_t waited_ms;
+    bool stream_was_on = false;
 
     (void)arg;
     s_state = UVC_STATE_STARTING;
     s_error = IM_OK;
     s_frames = 0U;
+    s_fps_window_start_us = 0U;
+    s_fps_window_frames = 0U;
+    s_fps_value = 0U;
     s_buffer_busy = false;
     memset(&s_uvc_buffer, 0, sizeof(s_uvc_buffer));
     INIT_LIST_HEAD(&s_uvc_buffer.queue);
@@ -904,8 +1070,18 @@ static void ogc_uvc_worker(void *arg)
     while (!s_stop_requested) {
         if (!s_stream_on) {
             s_state = UVC_STATE_WAIT_USB;
+            s_fps_window_start_us = 0U;
+            s_fps_window_frames = 0U;
+            s_fps_value = 0U;
+            stream_was_on = false;
             (void)os_thread_wait_timeout(UVC_WAIT_POLL_MS);
             continue;
+        }
+        if (!stream_was_on) {
+            s_fps_window_start_us = 0U;
+            s_fps_window_frames = 0U;
+            s_fps_value = 0U;
+            stream_was_on = true;
         }
         if (!s_format_valid && !s_preview_mode) {
             (void)os_thread_wait_timeout(UVC_WAIT_POLL_MS);
@@ -972,7 +1148,7 @@ error_code_t ogc_uvc_start(ogc_uvc_mode_t mode)
     s_connected = false;
     s_state = UVC_STATE_STARTING;
     s_error = IM_OK;
-    s_gesture_submit_count = 0U;
+    s_gesture_submit_frame_count = 0U;
     s_graph = NULL;
     for (index = 0U; index < UVC_SLOT_COUNT; index++) {
         s_slots[index].subscriber = NULL;
@@ -982,14 +1158,17 @@ error_code_t ogc_uvc_start(ogc_uvc_mode_t mode)
     }
 
     ret = (mode == OGC_UVC_MODE_DUAL) ?
-          ogc_gesture_start() : IM_OK;
+          ogc_gesture_start_with_tts() : IM_OK;
     if ((ret == IM_OK) && (mode == OGC_UVC_MODE_DUAL)) {
         /*
          * Reserve the model and TTS blocks before IMVF allocates camera
          * frames. This keeps the large AI allocations from fragmenting the
          * heap needed by video capture.
          */
-        ret = ogc_gesture_wait_ready(10000U);
+        (void)ogc_gesture_wait_tts_ready(15000U);
+        if (ret == IM_OK) {
+            ret = ogc_gesture_wait_ready(10000U);
+        }
     }
     if (ret == IM_OK) {
         ret = ogc_uvc_allocate_buffers();
@@ -1000,6 +1179,10 @@ error_code_t ogc_uvc_start(ogc_uvc_mode_t mode)
     if (ret != IM_OK) {
         s_error = ret;
         s_state = UVC_STATE_ERROR;
+        if (s_gadget_ready) {
+            gadget_uvc_cleanup();
+            s_gadget_ready = false;
+        }
         ogc_uvc_free_buffers();
         ogc_gesture_stop();
         return ret;
@@ -1131,8 +1314,9 @@ void ogc_uvc_status(char *buffer, size_t capacity)
         (void)snprintf(
             buffer, capacity,
             "IMVF UVC DUO + GESTURE\n1120x640\n%s\n"
-            "class=%d conf=%.2f\nframes=%lu boxes=%s tts=%s",
-            state, gesture.gesture_class, (double)gesture.confidence,
+            "fps=%lu\nclass=%d conf=%.2f\nframes=%lu boxes=%s tts=%s",
+            state, (unsigned long)s_fps_value, gesture.gesture_class,
+            (double)gesture.confidence,
             (unsigned long)s_frames,
             gesture.overlay_enabled ? "ON" : "OFF",
             gesture.tts_enabled ? "ON" : "OFF");

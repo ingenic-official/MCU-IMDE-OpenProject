@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -23,6 +25,69 @@ def run(sdk_root: Path, args: list[str], env: dict[str, str]) -> None:
     command = [sys.executable, str(sdk_root / "tools" / "imde" / "imde.py")]
     command.extend(args)
     subprocess.run(command, cwd=sdk_root, env=env, check=True)
+
+
+def write_sha256sums(artifact_dir: Path) -> None:
+    files = [
+        "ai_camera_hub_boot.bin",
+        "data.yaffs2",
+        "nand_partitions.bin",
+        "g32s10_v1.bin",
+        "g32s10_v1.elf",
+        "g32s10_v1.map",
+    ]
+    lines = []
+    for name in files:
+        path = artifact_dir / name
+        if path.is_file():
+            lines.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {name}")
+    if lines:
+        (artifact_dir / "SHA256SUMS.txt").write_text(
+            "\n".join(lines) + "\n", encoding="ascii"
+        )
+
+
+def publish_artifacts(sdk_root: Path, build_dir: str, target: Path) -> None:
+    source = sdk_root / build_dir / "artifacts"
+    target.mkdir(parents=True, exist_ok=True)
+    expected = {
+        "ai_camera_hub_boot.bin",
+        "data.yaffs2",
+        "nand_partitions.bin",
+        "g32s10_v1.bin",
+        "g32s10_v1.elf",
+        "g32s10_v1.map",
+    }
+    for path in sorted(source.iterdir()):
+        if path.is_file() and path.name in expected:
+            shutil.copy2(path, target / path.name)
+    write_sha256sums(target)
+
+
+def build_data_image(
+    sdk_root: Path, project: Path, build_dir: str, env: dict[str, str]
+) -> None:
+    source = project / "data"
+    output = sdk_root / build_dir / "artifacts" / "data.yaffs2"
+    run(
+        sdk_root,
+        [
+            "fs",
+            "build",
+            "--type",
+            "yaffs2",
+            "--source",
+            str(source),
+            "--output",
+            str(output),
+            "--page-size",
+            "2048",
+            "--force",
+        ],
+        env,
+    )
+    digest = hashlib.sha256(output.read_bytes()).hexdigest()
+    print(f"data image sha256: {digest}")
 
 
 def main() -> int:
@@ -82,6 +147,10 @@ def main() -> int:
         ],
         env,
     )
+    build_data_image(sdk_root, project, build_dir, env)
+    target = project / "artifacts"
+    publish_artifacts(sdk_root, build_dir, target)
+    print(f"published artifacts: {target}")
     return 0
 
 

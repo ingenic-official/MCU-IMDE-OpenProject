@@ -68,7 +68,8 @@ IM_INCBIN(ogc_combined_model, OGC_COMBINED_MODEL_MGK);
     (GESTURE_AUDIO_PERIOD_FRAMES * 2U)
 #define GESTURE_AUDIO_QUEUE_FRAMES \
     (GESTURE_AUDIO_PERIOD_FRAMES * GESTURE_AUDIO_PERIOD_COUNT)
-#define GESTURE_AUDIO_TAIL_MS 250U
+#define GESTURE_AUDIO_DRAIN_WAIT_MS 100U
+#define GESTURE_AUDIO_DRAIN_TIMEOUT_MS 2000U
 #define GESTURE_TTS_CACHE_FRAMES 1
 #define GESTURE_TTS_SOFTWARE_GAIN 4U
 
@@ -103,6 +104,14 @@ typedef struct {
     error_code_t error;
 } ogc_gesture_audio_session_t;
 
+typedef struct {
+    int16_t *pcm;
+    uint32_t frames;
+    float gain;
+    uint16_t voice_id;
+    bool ready;
+} ogc_gesture_tts_cache_t;
+
 static thread_ptr_t s_thread;
 static volatile bool s_stop_requested;
 static volatile bool s_test_requested;
@@ -135,6 +144,7 @@ static volatile uint16_t s_voice_id;
 static volatile float s_tts_gain;
 static volatile bool s_tts_start_requested;
 static volatile bool s_tts_started;
+static volatile bool s_tts_init_done;
 
 static uint8_t s_frame_buffers[2][GESTURE_NV12_BYTES]
     __attribute__((aligned(64)));
@@ -157,6 +167,8 @@ static volatile bool s_test_image_confirm;
 static int16_t s_audio_ring[GESTURE_AUDIO_QUEUE_FRAMES]
     __attribute__((aligned(64)));
 static ogc_gesture_audio_session_t s_audio_session;
+static ogc_gesture_tts_cache_t s_tts_ok_cache;
+static ogc_gesture_tts_cache_t s_tts_stop_cache;
 static ogc_gesture_overlay_t s_overlay;
 
 /*
@@ -465,6 +477,11 @@ static void ogc_gesture_audio_frame_out(
             int16_t *new_pcm;
 
             while (new_capacity < required) {
+                if (new_capacity > (SIZE_MAX / 2U)) {
+                    session->error = IM_ERR_NO_MEMORY;
+                    frame->is_busy = false;
+                    return;
+                }
                 new_capacity *= 2U;
             }
             new_pcm = realloc(session->pcm, new_capacity);
@@ -499,20 +516,20 @@ static void ogc_gesture_audio_frame_out(
 }
 
 static uint32_t ogc_gesture_pcm_apply_gain(
-    ogc_gesture_audio_session_t *session,
+    int16_t *pcm,
+    size_t pcm_bytes,
     uint32_t gain)
 {
     size_t count;
     size_t index;
     uint32_t peak = 0U;
 
-    if ((session == NULL) || (session->pcm == NULL) ||
-        (gain == 0U)) {
+    if ((pcm == NULL) || (gain == 0U)) {
         return 0U;
     }
-    count = session->pcm_length / sizeof(session->pcm[0]);
+    count = pcm_bytes / sizeof(pcm[0]);
     for (index = 0U; index < count; index++) {
-        int32_t sample = (int32_t)session->pcm[index] * (int32_t)gain;
+        int32_t sample = (int32_t)pcm[index] * (int32_t)gain;
         uint32_t magnitude;
 
         if (sample > INT16_MAX) {
@@ -520,13 +537,122 @@ static uint32_t ogc_gesture_pcm_apply_gain(
         } else if (sample < INT16_MIN) {
             sample = INT16_MIN;
         }
-        session->pcm[index] = (int16_t)sample;
+        pcm[index] = (int16_t)sample;
         magnitude = (uint32_t)abs(sample);
         if (magnitude > peak) {
             peak = magnitude;
         }
     }
     return peak;
+}
+
+static void ogc_gesture_tts_cache_clear(ogc_gesture_tts_cache_t *cache)
+{
+    if (cache == NULL) {
+        return;
+    }
+    free(cache->pcm);
+    memset(cache, 0, sizeof(*cache));
+}
+
+static error_code_t ogc_gesture_tts_synthesize(
+    const char *text,
+    tts_handle_t *handle,
+    ogc_gesture_audio_session_t *session,
+    int16_t **pcm_out,
+    uint32_t *frames_out,
+    uint32_t *peak_out)
+{
+    tts_params_t params;
+    uint32_t process_start_ms;
+    uint32_t process_elapsed_ms;
+    uint32_t scaled_peak;
+    int tts_status;
+    error_code_t ret;
+
+    session->sequence = UINT32_MAX;
+    session->offset = 0U;
+    session->pcm_length = 0U;
+    session->pcm_bytes = 0U;
+    session->peak_abs = 0U;
+    session->duration_ms = 0U;
+    session->started = false;
+    session->last_seen = false;
+    session->error = IM_OK;
+    if (tts_get_param(handle, &params) == 0) {
+        params.volume_dbfs = s_tts_gain;
+        params.voice_id = s_voice_id;
+        if (tts_set_param(handle, &params) != 0) {
+            IM_LOGW("gesture: TTS parameter update failed voice=%u gain=%.2f",
+                    (unsigned int)s_voice_id, (double)s_tts_gain);
+        }
+    }
+    process_start_ms = (uint32_t)sys_time_get_ms();
+    tts_status = tts_process(handle, text, strlen(text));
+    process_elapsed_ms =
+        (uint32_t)sys_time_get_ms() - process_start_ms;
+
+    ret = session->error;
+    if ((tts_status != 0) && (ret == IM_OK)) {
+        ret = IM_ERR_INVALID_STATE;
+    }
+    if ((ret == IM_OK) && !session->last_seen) {
+        ret = IM_ERR_INVALID_STATE;
+    }
+    if ((ret == IM_OK) && (session->pcm_length < sizeof(int16_t))) {
+        ret = IM_ERR_INVALID_STATE;
+    }
+    scaled_peak = (ret == IM_OK) ?
+        ogc_gesture_pcm_apply_gain(session->pcm, session->pcm_length,
+                                   GESTURE_TTS_SOFTWARE_GAIN) : 0U;
+    IM_LOGI("gesture: TTS status=%d stream_error=%d started=%u last=%u",
+            tts_status, (int)session->error, 0U,
+            session->last_seen ? 1U : 0U);
+    IM_LOGI("gesture: TTS synth pcm=%lu bytes peak=%lu duration=%lums "
+            "elapsed=%lums",
+            (unsigned long)session->pcm_bytes,
+            (unsigned long)session->peak_abs,
+            (unsigned long)session->duration_ms,
+            (unsigned long)process_elapsed_ms);
+    if (ret == IM_OK) {
+        IM_LOGI("gesture: TTS software gain=%ux peak=%lu",
+                (unsigned int)GESTURE_TTS_SOFTWARE_GAIN,
+                (unsigned long)scaled_peak);
+        *pcm_out = session->pcm;
+        *frames_out = (uint32_t)(session->pcm_length / sizeof(int16_t));
+        if (peak_out != NULL) {
+            *peak_out = scaled_peak;
+        }
+        session->pcm = NULL;
+        session->pcm_capacity = 0U;
+        session->pcm_length = 0U;
+    }
+    return ret;
+}
+
+static error_code_t ogc_gesture_tts_cache_fill(
+    ogc_gesture_tts_cache_t *cache,
+    const char *text,
+    tts_handle_t *handle,
+    ogc_gesture_audio_session_t *session)
+{
+    int16_t *pcm = NULL;
+    uint32_t frames = 0U;
+    error_code_t ret;
+
+    ogc_gesture_tts_cache_clear(cache);
+    ret = ogc_gesture_tts_synthesize(text, handle, session,
+                                     &pcm, &frames, NULL);
+    if (ret != IM_OK) {
+        free(pcm);
+        return ret;
+    }
+    cache->pcm = pcm;
+    cache->frames = frames;
+    cache->gain = s_tts_gain;
+    cache->voice_id = s_voice_id;
+    cache->ready = true;
+    return IM_OK;
 }
 
 static error_code_t ogc_gesture_tts_init(
@@ -602,77 +728,57 @@ static error_code_t ogc_gesture_tts_init(
 static error_code_t ogc_gesture_speak_text(
     const char *text,
     tts_handle_t *handle,
-    ogc_gesture_audio_session_t *session)
+    ogc_gesture_audio_session_t *session,
+    const ogc_gesture_tts_cache_t *cache)
 {
     audio_delay_info_t delay = {0};
     audio_stream_state_t state = AUDIO_STREAM_STATE_CLOSED;
-    tts_params_t params;
     error_code_t ret;
-    uint32_t total_frames;
+    int16_t *owned_pcm = NULL;
+    const int16_t *pcm;
+    uint32_t total_frames = 0U;
     uint32_t written_frames = 0U;
     uint32_t playback_start_ms = 0U;
     uint32_t playback_elapsed_ms = 0U;
-    uint32_t process_start_ms;
-    uint32_t process_elapsed_ms;
-    uint32_t scaled_peak = 0U;
-    int tts_status;
 
     if ((text == NULL) || (handle == NULL) || (session == NULL) ||
         (session->stream == NULL)) {
         return IM_ERR_NOT_READY;
     }
 
-    session->sequence = UINT32_MAX;
-    session->offset = 0U;
-    session->pcm_length = 0U;
-    session->pcm_bytes = 0U;
-    session->peak_abs = 0U;
-    session->duration_ms = 0U;
-    session->started = false;
-    session->last_seen = false;
-    session->error = IM_OK;
     s_speaking = true;
     s_state = GESTURE_STATE_SPEAKING;
-    if (tts_get_param(handle, &params) == 0) {
-        params.volume_dbfs = s_tts_gain;
-        params.voice_id = s_voice_id;
-        if (tts_set_param(handle, &params) != 0) {
-            IM_LOGW("gesture: TTS parameter update failed voice=%u gain=%.2f",
-                    (unsigned int)s_voice_id, (double)s_tts_gain);
-        }
-    }
-    process_start_ms = (uint32_t)sys_time_get_ms();
-    tts_status = tts_process(handle, text, strlen(text));
-    process_elapsed_ms =
-        (uint32_t)sys_time_get_ms() - process_start_ms;
-
-    ret = session->error;
-    if ((tts_status != 0) && (ret == IM_OK)) {
-        ret = IM_ERR_INVALID_STATE;
-    }
-    if ((ret == IM_OK) && !session->last_seen) {
-        ret = IM_ERR_INVALID_STATE;
-    }
-    IM_LOGI("gesture: TTS status=%d stream_error=%d started=%u last=%u",
-            tts_status, (int)session->error, session->started ? 1U : 0U,
-            session->last_seen ? 1U : 0U);
-    IM_LOGI("gesture: TTS synth pcm=%lu bytes peak=%lu duration=%lums "
-            "elapsed=%lums",
-            (unsigned long)session->pcm_bytes,
-            (unsigned long)session->peak_abs,
-            (unsigned long)session->duration_ms,
-            (unsigned long)process_elapsed_ms);
-
-    if ((ret == IM_OK) && (session->pcm_length < sizeof(int16_t))) {
-        ret = IM_ERR_INVALID_STATE;
+    if ((cache != NULL) && cache->ready && (cache->pcm != NULL) &&
+        (cache->frames != 0U) && (cache->gain == s_tts_gain) &&
+        (cache->voice_id == s_voice_id)) {
+        pcm = cache->pcm;
+        total_frames = cache->frames;
+        ret = IM_OK;
+        IM_LOGI("gesture: TTS cache hit frames=%lu",
+                (unsigned long)total_frames);
+    } else {
+        ret = ogc_gesture_tts_synthesize(text, handle, session,
+                                         &owned_pcm, &total_frames,
+                                         NULL);
+        pcm = owned_pcm;
     }
     if (ret == IM_OK) {
-        scaled_peak = ogc_gesture_pcm_apply_gain(
-            session, GESTURE_TTS_SOFTWARE_GAIN);
-        IM_LOGI("gesture: TTS software gain=%ux peak=%lu",
-                (unsigned int)GESTURE_TTS_SOFTWARE_GAIN,
-                (unsigned long)scaled_peak);
-        total_frames = (uint32_t)(session->pcm_length / sizeof(int16_t));
+        uint32_t period_frames = GESTURE_AUDIO_PERIOD_FRAMES;
+        uint32_t tail_frames = (period_frames - (total_frames % period_frames)) %
+                               period_frames;
+        uint64_t drain_frame = (uint64_t)total_frames + tail_frames;
+        /*
+         * Pad to a DMA period boundary and append one silent guard period so
+         * the cyclic DMA cannot underrun at the end. Stop drops the guard.
+         */
+        uint32_t silence_frames = tail_frames + period_frames;
+        static const int16_t silence[2U * GESTURE_AUDIO_PERIOD_FRAMES];
+        audio_timestamp_t position;
+        uint32_t drain_start_ms;
+        uint32_t drain_elapsed_ms = 0U;
+        uint32_t silence_written = 0U;
+
+        session->started = false;
         playback_start_ms = (uint32_t)sys_time_get_ms();
         ret = board_audio_speaker_enable(true);
         if (ret != IM_OK) {
@@ -689,7 +795,7 @@ static error_code_t ogc_gesture_speak_text(
 
             ret = audio_stream_write(
                 session->stream,
-                session->pcm + written_frames,
+                pcm + written_frames,
                 total_frames - written_frames,
                 &written);
             if (ret == IM_ERR_NOT_READY) {
@@ -727,6 +833,50 @@ static error_code_t ogc_gesture_speak_text(
             }
         }
 
+        if (ret == IM_OK) {
+            while (silence_written < silence_frames) {
+                uint32_t written = 0U;
+
+                ret = audio_stream_write(
+                    session->stream,
+                    silence + silence_written,
+                    silence_frames - silence_written,
+                    &written);
+                if (ret == IM_ERR_NOT_READY) {
+                    uint32_t events = 0U;
+
+                    ret = audio_stream_wait(
+                        session->stream,
+                        (uint32_t)AUDIO_EVENT_PERIOD_DONE |
+                        (uint32_t)AUDIO_EVENT_XRUN |
+                        (uint32_t)AUDIO_EVENT_ERROR,
+                        GESTURE_AUDIO_DRAIN_WAIT_MS, &events);
+                    if ((events & ((uint32_t)AUDIO_EVENT_XRUN |
+                                   (uint32_t)AUDIO_EVENT_ERROR)) != 0U) {
+                        ret = IM_ERR_HARDWARE;
+                        break;
+                    }
+                    if (ret != IM_OK) {
+                        break;
+                    }
+                    continue;
+                }
+                if ((ret != IM_OK) || (written == 0U)) {
+                    ret = (ret == IM_OK) ? IM_ERR_IO : ret;
+                    break;
+                }
+                silence_written += written;
+                if (!session->started &&
+                    ((written_frames + silence_written) >=
+                     GESTURE_AUDIO_PREFILL_FRAMES)) {
+                    ret = audio_stream_start(session->stream);
+                    if (ret != IM_OK) {
+                        break;
+                    }
+                    session->started = true;
+                }
+            }
+        }
         if ((ret == IM_OK) && !session->started) {
             ret = audio_stream_start(session->stream);
             if (ret == IM_OK) {
@@ -735,36 +885,71 @@ static error_code_t ogc_gesture_speak_text(
         }
         playback_elapsed_ms =
             (uint32_t)sys_time_get_ms() - playback_start_ms;
-    }
+        if (session->started) {
+            if (ret == IM_OK) {
+                drain_start_ms = (uint32_t)sys_time_get_ms();
+                while (drain_elapsed_ms <
+                       GESTURE_AUDIO_DRAIN_TIMEOUT_MS) {
+                    uint32_t events = 0U;
 
-    if ((ret == IM_OK) && session->started) {
-        uint32_t pcm_duration_ms =
-            (uint32_t)(((uint64_t)total_frames * 1000U) / 16000U);
-        uint32_t wait_ms = pcm_duration_ms + GESTURE_AUDIO_TAIL_MS;
+                    ret = audio_stream_position_get(session->stream,
+                                                    &position);
+                    if ((ret != IM_OK) ||
+                        (position.frame_index >= drain_frame)) {
+                        break;
+                    }
+                    ret = audio_stream_wait(
+                        session->stream,
+                        (uint32_t)AUDIO_EVENT_PERIOD_DONE |
+                        (uint32_t)AUDIO_EVENT_XRUN |
+                        (uint32_t)AUDIO_EVENT_ERROR,
+                        GESTURE_AUDIO_DRAIN_WAIT_MS, &events);
+                    if ((events &
+                         ((uint32_t)AUDIO_EVENT_XRUN |
+                          (uint32_t)AUDIO_EVENT_ERROR)) != 0U) {
+                        ret = IM_ERR_HARDWARE;
+                        break;
+                    }
+                    if (ret == IM_ERR_TIMEOUT) {
+                        ret = IM_OK;
+                    }
+                    if (ret != IM_OK) {
+                        break;
+                    }
+                    drain_elapsed_ms =
+                        (uint32_t)sys_time_get_ms() - drain_start_ms;
+                }
+                if (ret == IM_OK) {
+                    ret = audio_stream_position_get(session->stream,
+                                                    &position);
+                    if ((ret == IM_OK) &&
+                        (position.frame_index < drain_frame)) {
+                        ret = IM_ERR_TIMEOUT;
+                    }
+                }
+            }
+            playback_elapsed_ms =
+                (uint32_t)sys_time_get_ms() - playback_start_ms;
+            (void)audio_stream_state_get(session->stream, &state);
+            (void)audio_stream_delay_get(session->stream, &delay);
+            IM_LOGI("gesture: audio frames=%lu drain=%llu state=%d "
+                    "queued=%lu delay=%luus playback=%lums",
+                    (unsigned long)total_frames,
+                    (unsigned long long)drain_frame, (int)state,
+                    (unsigned long)delay.queued_frames,
+                    (unsigned long)delay.delay_us,
+                    (unsigned long)playback_elapsed_ms);
+            error_code_t stop_ret =
+                audio_stream_stop(session->stream, AUDIO_STOP_MODE_DROP);
 
-        (void)audio_stream_state_get(session->stream, &state);
-        IM_LOGI("gesture: audio playback frames=%lu wait=%lums",
-                (unsigned long)total_frames, (unsigned long)wait_ms);
-        IM_LOGI("gesture: audio running state=%d", (int)state);
-        (void)os_thread_wait_timeout(wait_ms);
-        playback_elapsed_ms =
-            (uint32_t)sys_time_get_ms() - playback_start_ms;
-        (void)audio_stream_state_get(session->stream, &state);
-        (void)audio_stream_delay_get(session->stream, &delay);
-        IM_LOGI("gesture: audio state=%d queued=%lu delay=%luus "
-                "playback=%lums",
-                (int)state, (unsigned long)delay.queued_frames,
-                (unsigned long)delay.delay_us,
-                (unsigned long)playback_elapsed_ms);
-        error_code_t stop_ret =
-            audio_stream_stop(session->stream, AUDIO_STOP_MODE_DROP);
-
-        if ((ret == IM_OK) && (stop_ret != IM_OK)) {
-            ret = stop_ret;
+            if ((ret == IM_OK) && (stop_ret != IM_OK)) {
+                ret = stop_ret;
+            }
         }
     }
 
 playback_done:
+    free(owned_pcm);
     (void)board_audio_speaker_enable(false);
     if (ret == IM_OK) {
         s_tts_runs++;
@@ -977,7 +1162,13 @@ static void ogc_gesture_observe_hand(
     if (!s_tts_enabled) {
         return;
     }
-    ret = ogc_gesture_speak_text(tts_text, tts, audio);
+    if (tts == NULL) {
+        return;
+    }
+    ret = ogc_gesture_speak_text(
+        tts_text, tts, audio,
+        (gesture_class == GESTURE_OK_CLASS_ID) ?
+        &s_tts_ok_cache : &s_tts_stop_cache);
     if (ret != IM_OK) {
         s_error = ret;
         s_state = GESTURE_STATE_ERROR;
@@ -1085,12 +1276,23 @@ static void ogc_gesture_worker(void *arg)
             ret = ogc_gesture_tts_init(audio, &tts, &tts_workspace);
             if (ret == IM_OK) {
                 s_tts_handle = tts;
-                IM_LOGI("gesture: TTS ready after IMVF start");
+                IM_LOGI("gesture: TTS ready");
+                ret = ogc_gesture_tts_cache_fill(
+                    &s_tts_ok_cache, s_tts_ok_text, tts, audio);
+                if (ret == IM_OK) {
+                    ret = ogc_gesture_tts_cache_fill(
+                        &s_tts_stop_cache, s_tts_stop_text, tts, audio);
+                }
+                if (ret != IM_OK) {
+                    IM_LOGW("gesture: fixed TTS cache unavailable ret=%d",
+                            (int)ret);
+                }
             } else {
                 IM_LOGW("gesture: TTS unavailable ret=%d, video continues",
                         (int)ret);
                 s_tts_enabled = false;
             }
+            s_tts_init_done = true;
             s_state = GESTURE_STATE_WAIT_FRAME;
         }
 
@@ -1105,8 +1307,13 @@ static void ogc_gesture_worker(void *arg)
                     (test_trigger == OGC_GESTURE_TRIGGER_STOP ?
                      s_tts_stop_text : s_tts_ok_text);
 
+                const ogc_gesture_tts_cache_t *cache =
+                    (test_trigger == OGC_GESTURE_TRIGGER_SAY) ? NULL :
+                    (test_trigger == OGC_GESTURE_TRIGGER_STOP ?
+                     &s_tts_stop_cache : &s_tts_ok_cache);
+
                 (void)ogc_gesture_speak_text(
-                    text, tts, audio);
+                    text, tts, audio, cache);
             }
         }
 
@@ -1261,12 +1468,12 @@ static void ogc_gesture_worker(void *arg)
         if (!got_frame) {
             /*
              * The detector API is synchronous and can finish before the next
-             * UVC frame arrives. Block on every empty iteration: keeping the
-             * worker runnable here burns a full core and starves the shell,
-             * camera and display threads.
+             * UVC frame arrives. Wait for submit_frame() to wake this task so
+             * a new frame is picked up without any polling latency.
              */
             s_state = GESTURE_STATE_WAIT_FRAME;
-            (void)os_thread_wait_timeout(10U);
+            (void)os_thread_wait_timeout(
+                (uint32_t)OS_TIMEOUT_NOT_LIMIT_MS);
             continue;
         }
         s_state = GESTURE_STATE_RUNNING;
@@ -1293,7 +1500,6 @@ static void ogc_gesture_worker(void *arg)
                 IM_LOGW("gesture: person frame skipped ret=%d", person_ret);
             }
             s_frames++;
-            (void)os_thread_wait_timeout(20U);
             continue;
         }
         if (person_ret == 0) {
@@ -1348,7 +1554,6 @@ static void ogc_gesture_worker(void *arg)
                     true, &rois[0].box, false, NULL, -1, 0.0f);
             }
             s_frames++;
-            (void)os_thread_wait_timeout(20U);
             continue;
         }
 
@@ -1371,6 +1576,8 @@ cleanup:
             (int)s_state, (int)s_error);
     s_tts_handle = NULL;
     s_speaking = false;
+    ogc_gesture_tts_cache_clear(&s_tts_ok_cache);
+    ogc_gesture_tts_cache_clear(&s_tts_stop_cache);
     if (tts != NULL) {
         (void)tts_deinit(tts);
         tts_handle_destory(tts);
@@ -1445,10 +1652,13 @@ bool ogc_gesture_submit_frame(const im_vf_frame_t *frame)
     submit_sequence = ++s_submit_sequence;
     s_pending_sequence = submit_sequence != 0U ? submit_sequence : ++s_submit_sequence;
     os_mutex_unlock(&s_frame_mutex);
+    if (s_thread != NULL) {
+        os_thread_wakeup(s_thread);
+    }
     return true;
 }
 
-error_code_t ogc_gesture_start(void)
+static error_code_t ogc_gesture_start_internal(bool start_tts)
 {
     if (s_thread != NULL) {
         ogc_gesture_stop();
@@ -1458,6 +1668,9 @@ error_code_t ogc_gesture_start(void)
         s_frame_mutex_ready = true;
     }
 
+    s_tts_started = false;
+    s_tts_start_requested = start_tts;
+    s_tts_init_done = false;
     memset(&s_overlay, 0, sizeof(s_overlay));
     s_overlay.gesture_class = -1;
     s_pending_sequence = 0U;
@@ -1486,6 +1699,11 @@ error_code_t ogc_gesture_start(void)
     return IM_OK;
 }
 
+error_code_t ogc_gesture_start(void)
+{
+    return ogc_gesture_start_internal(false);
+}
+
 error_code_t ogc_gesture_wait_ready(uint32_t timeout_ms)
 {
     uint32_t start_ms = (uint32_t)sys_time_get_ms();
@@ -1511,6 +1729,32 @@ error_code_t ogc_gesture_wait_ready(uint32_t timeout_ms)
     }
 }
 
+error_code_t ogc_gesture_start_with_tts(void)
+{
+    return ogc_gesture_start_internal(true);
+}
+
+error_code_t ogc_gesture_wait_tts_ready(uint32_t timeout_ms)
+{
+    uint32_t start_ms = (uint32_t)sys_time_get_ms();
+
+    for (;;) {
+        if (s_tts_init_done) {
+            return IM_OK;
+        }
+        if (s_state == GESTURE_STATE_ERROR) {
+            return (s_error != IM_OK) ? (error_code_t)s_error :
+                   IM_ERR_NOT_READY;
+        }
+        if ((s_thread == NULL) ||
+            ((uint32_t)((uint32_t)sys_time_get_ms() - start_ms) >=
+             timeout_ms)) {
+            return IM_ERR_NOT_READY;
+        }
+        (void)os_thread_wait_timeout(20U);
+    }
+}
+
 void ogc_gesture_stop(void)
 {
     tts_handle_t *tts;
@@ -1521,6 +1765,7 @@ void ogc_gesture_stop(void)
     }
 
     s_stop_requested = true;
+    os_thread_wakeup(s_thread);
     tts = (tts_handle_t *)s_tts_handle;
     if ((tts != NULL) && s_speaking) {
         (void)tts_cancel(tts);
@@ -1547,12 +1792,8 @@ bool ogc_gesture_request_speak(const char *text)
     (void)snprintf(s_test_text, sizeof(s_test_text), "%s", text);
     s_test_trigger = OGC_GESTURE_TRIGGER_SAY;
     s_test_requested = true;
+    os_thread_wakeup(s_thread);
     return true;
-}
-
-void ogc_gesture_tts_start_after_uvc(void)
-{
-    s_tts_start_requested = true;
 }
 
 void ogc_gesture_overlay_get(ogc_gesture_overlay_t *overlay)
@@ -1731,6 +1972,9 @@ bool ogc_gesture_request_test(ogc_gesture_trigger_t trigger)
          (trigger == OGC_GESTURE_TRIGGER_SAY))) {
         s_test_trigger = trigger;
         s_test_requested = true;
+        if (s_thread != NULL) {
+            os_thread_wakeup(s_thread);
+        }
         return true;
     }
     return false;
@@ -1756,6 +2000,7 @@ static error_code_t ogc_gesture_test_image_request(const char *path,
     s_test_image_pending = true;
     s_test_image_requested = true;
     s_test_image_confirm = confirm;
+    os_thread_wakeup(s_thread);
     while ((s_test_image_done_seq != s_test_image_request_seq) &&
            (s_thread != NULL) &&
            !s_stop_requested) {
@@ -1795,7 +2040,18 @@ error_code_t ogc_gesture_start(void)
     return IM_ERR_UNSUPPORTED;
 }
 
+error_code_t ogc_gesture_start_with_tts(void)
+{
+    return IM_ERR_UNSUPPORTED;
+}
+
 error_code_t ogc_gesture_wait_ready(uint32_t timeout_ms)
+{
+    (void)timeout_ms;
+    return IM_ERR_UNSUPPORTED;
+}
+
+error_code_t ogc_gesture_wait_tts_ready(uint32_t timeout_ms)
 {
     (void)timeout_ms;
     return IM_ERR_UNSUPPORTED;
