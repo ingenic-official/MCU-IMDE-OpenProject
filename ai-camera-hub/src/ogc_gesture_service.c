@@ -44,9 +44,14 @@
 #define GESTURE_STOP_CLASS_ID 14
 #define GESTURE_OK_MIN_CONFIDENCE 0.50f
 #define GESTURE_OK_CONFIRMATIONS 2U
-#define GESTURE_OK_ACCUMULATE_MS 700U
+#define GESTURE_OK_ACCUMULATE_MS 500U
 #define GESTURE_OK_RELEASE_MS 700U
-#define GESTURE_OK_COOLDOWN_MS 3000U
+#define GESTURE_OK_COOLDOWN_MS 1500U
+#define GESTURE_OK_CONFIRMATIONS_MIN 1U
+#define GESTURE_OK_CONFIRMATIONS_MAX 5U
+#define GESTURE_OK_ACCUMULATE_MIN_MS 100U
+#define GESTURE_OK_ACCUMULATE_MAX_MS 3000U
+#define GESTURE_OK_COOLDOWN_MAX_MS 10000U
 #define GESTURE_MAX_PERSON_ROIS 3U
 #define GESTURE_ROI_MIN_WIDTH 8
 #define GESTURE_ROI_MIN_HEIGHT 8
@@ -139,6 +144,10 @@ static volatile tts_handle_t *s_tts_handle;
 static volatile bool s_tnpu_ready;
 static volatile bool s_overlay_enabled = true;
 static volatile bool s_tts_enabled = true;
+static volatile uint32_t s_ok_confirmations_required =
+    GESTURE_OK_CONFIRMATIONS;
+static volatile uint32_t s_ok_accumulate_ms = GESTURE_OK_ACCUMULATE_MS;
+static volatile uint32_t s_ok_cooldown_ms = GESTURE_OK_COOLDOWN_MS;
 static volatile float s_ok_min_confidence = GESTURE_OK_MIN_CONFIDENCE;
 static volatile uint16_t s_voice_id;
 static volatile float s_tts_gain;
@@ -1073,12 +1082,18 @@ static void ogc_gesture_observe_hand(
     ogc_gesture_audio_session_t *audio)
 {
     uint32_t now_ms;
+    uint32_t confirmations_required;
+    uint32_t accumulate_ms;
+    uint32_t cooldown_ms;
     error_code_t ret;
     bool is_ok;
     bool is_stop;
     const char *tts_text;
 
     now_ms = (uint32_t)sys_time_get_ms();
+    confirmations_required = s_ok_confirmations_required;
+    accumulate_ms = s_ok_accumulate_ms;
+    cooldown_ms = s_ok_cooldown_ms;
     is_ok = (gesture_class == GESTURE_OK_CLASS_ID) &&
             (confidence >= s_ok_min_confidence);
     is_stop = (gesture_class == GESTURE_STOP_CLASS_ID) &&
@@ -1090,7 +1105,7 @@ static void ogc_gesture_observe_hand(
         }
         if ((s_ok_last_seen_ms != 0U) &&
             ((uint32_t)(now_ms - s_ok_last_seen_ms) <=
-             GESTURE_OK_ACCUMULATE_MS)) {
+             accumulate_ms)) {
             s_ok_confirmations++;
         } else {
             s_ok_confirmations = 1U;
@@ -1112,7 +1127,7 @@ static void ogc_gesture_observe_hand(
         }
         if ((s_stop_last_seen_ms != 0U) &&
             ((uint32_t)(now_ms - s_stop_last_seen_ms) <=
-             GESTURE_OK_ACCUMULATE_MS)) {
+             accumulate_ms)) {
             s_stop_confirmations++;
         } else {
             s_stop_confirmations = 1U;
@@ -1130,14 +1145,14 @@ static void ogc_gesture_observe_hand(
     if ((!is_ok && !is_stop) ||
         ((s_last_trigger_ms != 0U) &&
          ((uint32_t)(now_ms - s_last_trigger_ms) <
-          GESTURE_OK_COOLDOWN_MS))) {
+          cooldown_ms))) {
         return;
     }
 
-    if (is_ok && (s_ok_confirmations < GESTURE_OK_CONFIRMATIONS)) {
+    if (is_ok && (s_ok_confirmations < confirmations_required)) {
         return;
     }
-    if (is_stop && (s_stop_confirmations < GESTURE_OK_CONFIRMATIONS)) {
+    if (is_stop && (s_stop_confirmations < confirmations_required)) {
         return;
     }
 
@@ -1780,6 +1795,7 @@ void ogc_gesture_stop(void)
 
 void ogc_gesture_poll(void)
 {
+    /* Gesture state is driven by the worker task and callbacks. */
 }
 
 bool ogc_gesture_request_speak(const char *text)
@@ -1865,6 +1881,56 @@ void ogc_gesture_set_overlay_enabled(bool enabled)
     s_overlay_enabled = enabled;
 }
 
+uint32_t ogc_gesture_get_confirmations(void)
+{
+    return s_ok_confirmations_required;
+}
+
+bool ogc_gesture_set_confirmations(uint32_t confirmations)
+{
+    if ((confirmations < GESTURE_OK_CONFIRMATIONS_MIN) ||
+        (confirmations > GESTURE_OK_CONFIRMATIONS_MAX)) {
+        return false;
+    }
+    os_enter_critical();
+    s_ok_confirmations_required = confirmations;
+    os_exit_critical();
+    return true;
+}
+
+uint32_t ogc_gesture_get_accumulate_ms(void)
+{
+    return s_ok_accumulate_ms;
+}
+
+bool ogc_gesture_set_accumulate_ms(uint32_t accumulate_ms)
+{
+    if ((accumulate_ms < GESTURE_OK_ACCUMULATE_MIN_MS) ||
+        (accumulate_ms > GESTURE_OK_ACCUMULATE_MAX_MS)) {
+        return false;
+    }
+    os_enter_critical();
+    s_ok_accumulate_ms = accumulate_ms;
+    os_exit_critical();
+    return true;
+}
+
+uint32_t ogc_gesture_get_cooldown_ms(void)
+{
+    return s_ok_cooldown_ms;
+}
+
+bool ogc_gesture_set_cooldown_ms(uint32_t cooldown_ms)
+{
+    if (cooldown_ms > GESTURE_OK_COOLDOWN_MAX_MS) {
+        return false;
+    }
+    os_enter_critical();
+    s_ok_cooldown_ms = cooldown_ms;
+    os_exit_critical();
+    return true;
+}
+
 float ogc_gesture_get_min_confidence(void)
 {
     return s_ok_min_confidence;
@@ -1946,14 +2012,14 @@ void ogc_gesture_status(char *buffer, size_t capacity)
                        "GESTURE TTS\n%s\nOK %.2f %lu/%u\nsays=%lu",
                        state, (double)s_gesture_confidence,
                        (unsigned long)s_ok_confirmations,
-                       GESTURE_OK_CONFIRMATIONS,
+                       (unsigned int)s_ok_confirmations_required,
                        (unsigned long)s_tts_runs);
     } else if (s_gesture_class == GESTURE_STOP_CLASS_ID) {
         (void)snprintf(buffer, capacity,
                        "GESTURE TTS\n%s\nSTOP %.2f %lu/%u\nsays=%lu",
                        state, (double)s_gesture_confidence,
                        (unsigned long)s_stop_confirmations,
-                       GESTURE_OK_CONFIRMATIONS,
+                       (unsigned int)s_ok_confirmations_required,
                        (unsigned long)s_tts_runs);
     } else {
         (void)snprintf(buffer, capacity,
@@ -2063,6 +2129,7 @@ void ogc_gesture_stop(void)
 
 void ogc_gesture_poll(void)
 {
+    /* Gesture state is driven by the worker task and callbacks. */
 }
 
 bool ogc_gesture_request_speak(const char *text)
@@ -2151,6 +2218,39 @@ bool ogc_gesture_get_overlay_enabled(void)
 void ogc_gesture_set_overlay_enabled(bool enabled)
 {
     (void)enabled;
+}
+
+uint32_t ogc_gesture_get_confirmations(void)
+{
+    return 0U;
+}
+
+bool ogc_gesture_set_confirmations(uint32_t confirmations)
+{
+    (void)confirmations;
+    return false;
+}
+
+uint32_t ogc_gesture_get_accumulate_ms(void)
+{
+    return 0U;
+}
+
+bool ogc_gesture_set_accumulate_ms(uint32_t accumulate_ms)
+{
+    (void)accumulate_ms;
+    return false;
+}
+
+uint32_t ogc_gesture_get_cooldown_ms(void)
+{
+    return 0U;
+}
+
+bool ogc_gesture_set_cooldown_ms(uint32_t cooldown_ms)
+{
+    (void)cooldown_ms;
+    return false;
 }
 
 float ogc_gesture_get_min_confidence(void)

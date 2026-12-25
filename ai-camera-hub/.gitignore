@@ -1,5 +1,6 @@
 /build/
 /out/
+/out-old/
 /.config
 /.config.*
 /.kconfig-cache

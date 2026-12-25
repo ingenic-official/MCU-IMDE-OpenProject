@@ -90,7 +90,7 @@ python ai-camera-hub/tools/build.py --configure
 `.imde/kconfig/extensions.Kconfig` 指向当前副本。
 
 构建脚本把 CMake 的原始输出放在 `build/ai-camera-hub/artifacts/`，并在构建完成后
-自动同步到 `ai-camera-hub/artifacts/`，同时生成 `SHA256SUMS.txt`：
+自动把正式发布物同步到 `ai-camera-hub/artifacts/`，同时生成 `SHA256SUMS.txt`：
 
 ```text
 ai-camera-hub/artifacts/ai_camera_hub_boot.bin
@@ -99,11 +99,12 @@ ai-camera-hub/artifacts/nand_partitions.bin
 ai-camera-hub/artifacts/g32s10_v1.elf
 ai-camera-hub/artifacts/g32s10_v1.bin
 ai-camera-hub/artifacts/g32s10_v1.map
-ai-camera-hub/artifacts/g32s10_v1_prelink.elf
-ai-camera-hub/artifacts/g32s10_v1_prelink.map
-ai-camera-hub/artifacts/spl_with_zero.bin
 ai-camera-hub/artifacts/SHA256SUMS.txt
 ```
+
+`g32s10_v1_prelink.elf`、`g32s10_v1_prelink.map` 和 `spl_with_zero.bin`
+属于中间构建产物，只保留在 `build/ai-camera-hub/artifacts/`，不进入发布目录。
+`build.py` 和 `build.sh` 共用同一份发布清单；任一必需产物缺失时构建会失败。
 
 `build.py`/`build.sh` 同时生成 Boot 与数据分区镜像：
 
@@ -124,8 +125,8 @@ Release 附件发布。
 当前预编译产物的 SHA-256 为：
 
 ```text
-48d94ca4f973f1c4b7574b46662cb7b077f94c53849b18fbcb98b3b4e036afd8  ai_camera_hub_boot.bin
-dd551f6a97f7e267378bb3ecd4f1ffa7e55d36ddc379b6461905126223f14a3a  data.yaffs2
+fc5b173da78a2a9de9fed7b6ede7d44ce49b736ef5d98bc6cfc05a388b2dc180  ai_camera_hub_boot.bin
+71f231d7914efe0055db4e222a3ed47c2aaf1e2864e4123f77b2b472c31badc3  data.yaffs2
 ```
 
 ## `/data` 资源
@@ -185,9 +186,15 @@ gesture test
 gesture test ok
 gesture test stop
 gesture image [path] [--confirm]
+gesture config
+gesture set <confirmations> <accumulate_ms> <cooldown_ms>
 gesture status
 voice <text...>
 ```
+
+`gesture config` 查看当前触发参数；`gesture set` 可在不重新编译的情况下调整
+确认次数（1..5）、累积窗口（100..3000ms）和冷却时间（0..10000ms）。默认值为
+2 次确认、500ms 累积窗口、1500ms 冷却。
 
 `cam status` 的 `frames` 持续增长，才表示主机已经真正开始接收视频；
 `PREVIEW` 模式下 `frames` 只表示 JPEG 编码帧数，不代表主机收到视频。

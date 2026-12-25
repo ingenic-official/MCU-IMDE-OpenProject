@@ -225,18 +225,12 @@ error_code_t ogc_camera_register(uint32_t camera_index)
                     (int)ret);
             return ret;
         }
-        if (ret == IM_OK) {
-            ret = board_gc0308_configure(&port_config);
-            if (ret != IM_OK) {
-                IM_LOGE("camera: configure GC0308 port failed ret=%d",
-                        (int)ret);
-                return ret;
-            }
+        ret = board_gc0308_configure(&port_config);
+        if (ret != IM_OK) {
+            IM_LOGE("camera: configure GC0308 port failed ret=%d",
+                    (int)ret);
+            return ret;
         }
-    }
-    if (ret != IM_OK) {
-        IM_LOGE("camera: configure port failed ret=%d", (int)ret);
-        return ret;
     }
 
     ret = camera_register_device(camera_index, &sensor_ops, &port_config);

@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "dfs_posix.h"
@@ -23,6 +24,7 @@
 #define AI_CAMERA_IDLE_TICK_MS 1000U
 
 static bool s_camera_started;
+static bool s_camera_failure_logged;
 
 static error_code_t ai_camera_data_mount(void)
 {
@@ -52,9 +54,19 @@ static error_code_t ai_camera_start(void)
 {
     error_code_t ret;
 
-    if (s_camera_started) {
+    if (ogc_uvc_worker_failed()) {
+        s_camera_started = false;
+    }
+    if (ogc_uvc_background_active() && !ogc_uvc_worker_failed()) {
+        s_camera_started = true;
         return IM_OK;
     }
+    if (ogc_uvc_background_active() && ogc_uvc_worker_failed()) {
+        IM_LOGW("ai-camera: UVC worker stopped in error state; restarting");
+        ogc_uvc_stop();
+    }
+    s_camera_started = false;
+    s_camera_failure_logged = false;
     ret = ogc_uvc_start(OGC_UVC_MODE_DUAL);
     if (ret != IM_OK) {
         IM_LOGE("ai-camera: UVC start failed ret=%d", (int)ret);
@@ -67,15 +79,33 @@ static error_code_t ai_camera_start(void)
 
 static void ai_camera_stop(void)
 {
-    if (!s_camera_started) {
+    if (!s_camera_started && !ogc_uvc_background_active() &&
+        !ogc_uvc_worker_failed()) {
         return;
     }
     ogc_uvc_stop();
     s_camera_started = false;
+    s_camera_failure_logged = false;
     IM_LOGI("ai-camera: stopped");
 }
 
 #if defined(CONFIG_MIDDLEWARE_SHELL)
+static bool ai_camera_parse_u32(const char *text, uint32_t *value)
+{
+    char *end = NULL;
+    unsigned long parsed;
+
+    if ((text == NULL) || (text[0] == '\0') || (value == NULL)) {
+        return false;
+    }
+    parsed = strtoul(text, &end, 10);
+    if ((end == text) || (*end != '\0') || (parsed > UINT32_MAX)) {
+        return false;
+    }
+    *value = (uint32_t)parsed;
+    return true;
+}
+
 static int ai_camera_cam_command(int argc, char *argv[], void *user_ctx)
 {
     char status[192];
@@ -129,9 +159,10 @@ static int ai_camera_gesture_command(int argc, char *argv[],
     ogc_gesture_trigger_t trigger = OGC_GESTURE_TRIGGER_OK;
 
     (void)user_ctx;
-    if ((argc < 2) || (argc > 4)) {
+    if ((argc < 2) || (argc > 5)) {
         im_shell_printf("usage: gesture <test [ok|stop]|"
-                        "image [path] [--confirm]|status>\r\n");
+                        "image [path] [--confirm]|config|"
+                        "set <n> <ms> <ms>|status>\r\n");
         return -1;
     }
     if (strcmp(argv[1], "test") == 0) {
@@ -200,15 +231,49 @@ static int ai_camera_gesture_command(int argc, char *argv[],
         im_shell_printf("%s\r\n", status);
         return 0;
     }
+    if ((argc == 2) && (strcmp(argv[1], "config") == 0)) {
+        im_shell_printf(
+            "gesture config: confirmations=%lu accumulate=%lums "
+            "cooldown=%lums\r\n",
+            (unsigned long)ogc_gesture_get_confirmations(),
+            (unsigned long)ogc_gesture_get_accumulate_ms(),
+            (unsigned long)ogc_gesture_get_cooldown_ms());
+        return 0;
+    }
+    if ((argc >= 2) && (strcmp(argv[1], "set") == 0)) {
+        uint32_t confirmations;
+        uint32_t accumulate_ms;
+        uint32_t cooldown_ms;
+
+        if ((argc != 5) ||
+            !ai_camera_parse_u32(argv[2], &confirmations) ||
+            !ai_camera_parse_u32(argv[3], &accumulate_ms) ||
+            !ai_camera_parse_u32(argv[4], &cooldown_ms)) {
+            im_shell_printf("usage: gesture set <confirmations> "
+                            "<accumulate_ms> <cooldown_ms>\r\n");
+            return -1;
+        }
+        if (!ogc_gesture_set_confirmations(confirmations) ||
+            !ogc_gesture_set_accumulate_ms(accumulate_ms) ||
+            !ogc_gesture_set_cooldown_ms(cooldown_ms)) {
+            im_shell_printf("invalid gesture config: confirmations=1..5 "
+                            "accumulate=100..3000 cooldown=0..10000\r\n");
+            return -1;
+        }
+        im_shell_printf("gesture config updated\r\n");
+        return 0;
+    }
     im_shell_printf("usage: gesture <test [ok|stop]|"
-                    "image [path] [--confirm]|status>\r\n");
+                    "image [path] [--confirm]|config|"
+                    "set <n> <ms> <ms>|status>\r\n");
     return -1;
 }
 
 static const im_shell_command_t s_gesture_command = {
     .name = "gesture",
-    .usage = "gesture <test [ok|stop]|image [path] [--confirm]|status>",
-    .help = "test TTS or show gesture recognition status",
+    .usage = "gesture <test [ok|stop]|image [path] [--confirm]|"
+             "config|set <n> <ms> <ms>|status>",
+    .help = "test TTS, configure timing, or show gesture status",
     .handler = ai_camera_gesture_command,
     .user_ctx = NULL,
 };
@@ -285,6 +350,12 @@ int main(void)
     }
 
     for (;;) {
+        if (ogc_uvc_worker_failed() && !s_camera_failure_logged) {
+            IM_LOGE("ai-camera: UVC worker failed; run 'cam stop' then "
+                    "'cam start'");
+            s_camera_started = false;
+            s_camera_failure_logged = true;
+        }
         ogc_uvc_poll();
         ogc_gesture_poll();
         os_msleep(AI_CAMERA_IDLE_TICK_MS);

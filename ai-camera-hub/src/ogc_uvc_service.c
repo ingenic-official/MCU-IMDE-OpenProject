@@ -1245,6 +1245,7 @@ bool ogc_uvc_worker_failed(void)
 
 void ogc_uvc_poll(void)
 {
+    /* UVC state is driven by the worker task and callbacks. */
 }
 
 error_code_t ogc_uvc_preview_start(void)
