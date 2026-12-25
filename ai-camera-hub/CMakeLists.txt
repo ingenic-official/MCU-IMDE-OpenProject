@@ -56,6 +56,8 @@ target_sources(${SDK_FIRMWARE_TARGET} PRIVATE ${_hub_sources})
 target_include_directories(${SDK_FIRMWARE_TARGET} PRIVATE ${_hub_include_dirs})
 target_compile_definitions(${SDK_FIRMWARE_TARGET} PRIVATE
     "OGC_COMBINED_MODEL_MGK=\"${_hub_combined_model}\"")
+target_compile_options(${SDK_FIRMWARE_TARGET} PRIVATE -flto -g0)
+target_link_options(${SDK_FIRMWARE_TARGET} PRIVATE -flto -g0)
 
 set(_hub_partition_config
     "${AI_CAMERA_HUB_ROOT}/config/nand_partitions.cfg")

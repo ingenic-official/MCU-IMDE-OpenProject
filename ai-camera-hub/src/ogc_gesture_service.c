@@ -8,9 +8,9 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
+#include "ogc_fast_mem.h"
 #include "im_error.h"
 #include "im_include_bin.h"
 #include "im_log.h"
@@ -43,10 +43,10 @@
 #define GESTURE_OK_CLASS_ID 18
 #define GESTURE_STOP_CLASS_ID 14
 #define GESTURE_OK_MIN_CONFIDENCE 0.50f
-#define GESTURE_OK_CONFIRMATIONS 2U
-#define GESTURE_OK_ACCUMULATE_MS 500U
+#define GESTURE_OK_CONFIRMATIONS 1U
+#define GESTURE_OK_ACCUMULATE_MS 100U
 #define GESTURE_OK_RELEASE_MS 700U
-#define GESTURE_OK_COOLDOWN_MS 1500U
+#define GESTURE_OK_COOLDOWN_MS 0U
 #define GESTURE_OK_CONFIRMATIONS_MIN 1U
 #define GESTURE_OK_CONFIRMATIONS_MAX 5U
 #define GESTURE_OK_ACCUMULATE_MIN_MS 100U
@@ -241,10 +241,10 @@ static bool ogc_gesture_roi_normalize(const IVSRect *input,
     return true;
 }
 
-static int64_t ogc_gesture_roi_area(const IVSRect *box)
+static uint32_t ogc_gesture_roi_area(const IVSRect *box)
 {
-    return (int64_t)(box->br.x - box->ul.x + 1) *
-           (int64_t)(box->br.y - box->ul.y + 1);
+    return (uint32_t)(box->br.x - box->ul.x + 1) *
+           (uint32_t)(box->br.y - box->ul.y + 1);
 }
 
 static uint32_t ogc_gesture_select_person_rois(
@@ -265,6 +265,7 @@ static uint32_t ogc_gesture_select_person_rois(
         const IVSRect *roi_source = NULL;
         ogc_gesture_roi_t candidate;
         IVSRect box;
+        uint32_t area;
         uint32_t insert_at = 0U;
         uint32_t move;
 
@@ -278,10 +279,11 @@ static uint32_t ogc_gesture_select_person_rois(
         }
         candidate.box = box;
         candidate.p_track_id = pair->p_track_id;
+        area = ogc_gesture_roi_area(&box);
 
         while ((insert_at < count) &&
                (ogc_gesture_roi_area(&selected[insert_at].box) >=
-                ogc_gesture_roi_area(&box))) {
+                area)) {
             insert_at++;
         }
         if (insert_at >= maximum) {
@@ -468,6 +470,7 @@ static void ogc_gesture_audio_frame_out(
     ogc_gesture_audio_session_t *session =
         (ogc_gesture_audio_session_t *)user_data;
 
+    (void)arch_enable_ingenic_aie_vector();
     if ((session == NULL) || (frame == NULL) || (frame->data == NULL)) {
         return;
     }
@@ -502,8 +505,8 @@ static void ogc_gesture_audio_frame_out(
             session->pcm = new_pcm;
             session->pcm_capacity = new_capacity;
         }
-        memcpy((uint8_t *)session->pcm + session->pcm_length,
-               frame->data, frame->size);
+        ogc_fast_copy((uint8_t *)session->pcm + session->pcm_length,
+                      frame->data, frame->size);
         session->pcm_length = required;
         session->pcm_bytes += (uint32_t)frame->size;
         session->duration_ms = frame->timestamp_ms + 32U;
@@ -547,7 +550,7 @@ static uint32_t ogc_gesture_pcm_apply_gain(
             sample = INT16_MIN;
         }
         pcm[index] = (int16_t)sample;
-        magnitude = (uint32_t)abs(sample);
+        magnitude = (uint32_t)(sample < 0 ? -sample : sample);
         if (magnitude > peak) {
             peak = magnitude;
         }
@@ -1274,7 +1277,7 @@ static void ogc_gesture_worker(void *arg)
     while (!s_stop_requested) {
         ogc_gesture_roi_t rois[GESTURE_MAX_PERSON_ROIS];
         IVSFrame frame;
-        IVSRect selected_person_box;
+        IVSRect selected_person_box = {{0, 0}, {0, 0}};
         IVSRect selected_hand_box = {{0, 0}, {0, 0}};
         uint32_t sequence = 0U;
         int64_t timestamp_us = 0;
@@ -1623,7 +1626,7 @@ bool ogc_gesture_submit_frame(const im_vf_frame_t *frame)
     const im_vf_image_t *image;
     uintptr_t y_address;
     uintptr_t uv_address;
-    uint64_t uv_offset;
+    uint32_t uv_offset;
     uint32_t submit_sequence;
 
     if ((frame == NULL) || !s_frame_mutex_ready || (s_thread == NULL)) {
@@ -1644,11 +1647,11 @@ bool ogc_gesture_submit_frame(const im_vf_frame_t *frame)
     if (uv_address <= y_address) {
         return false;
     }
-    uv_offset = (uint64_t)(uv_address - y_address);
+    uv_offset = (uint32_t)(uv_address - y_address);
     if ((uv_offset > image->data_size) ||
-        (uv_offset + (uint64_t)((GESTURE_HEIGHT / 2U) - 1U) *
-                         image->stride[0] +
-         GESTURE_WIDTH > image->data_size)) {
+        ((image->data_size - uv_offset) <
+         (((GESTURE_HEIGHT / 2U) - 1U) * image->stride[0] +
+          GESTURE_WIDTH))) {
         return false;
     }
 
@@ -1662,7 +1665,16 @@ bool ogc_gesture_submit_frame(const im_vf_frame_t *frame)
                      "r"((uintptr_t)CSR_MSTATUS_FS_DIRTY) : "memory");
 #endif
     os_mutex_lock(&s_frame_mutex);
-    im_vf_img_copy_payload(image, s_pending_frame, GESTURE_NV12_BYTES);
+    if (image->stride[0] == GESTURE_WIDTH &&
+        image->stride[1] == GESTURE_WIDTH &&
+        image->data_size >= GESTURE_NV12_BYTES &&
+        uv_offset == GESTURE_WIDTH * GESTURE_HEIGHT) {
+        ogc_fast_copy(s_pending_frame, image->vaddr[0],
+                      GESTURE_NV12_BYTES);
+    } else {
+        (void)im_vf_img_copy_payload(image, s_pending_frame,
+                                     GESTURE_NV12_BYTES);
+    }
     s_pending_timestamp_us = (int64_t)image->timestamp;
     submit_sequence = ++s_submit_sequence;
     s_pending_sequence = submit_sequence != 0U ? submit_sequence : ++s_submit_sequence;

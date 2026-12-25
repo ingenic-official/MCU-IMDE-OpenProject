@@ -125,8 +125,8 @@ Release 附件发布。
 当前预编译产物的 SHA-256 为：
 
 ```text
-fc5b173da78a2a9de9fed7b6ede7d44ce49b736ef5d98bc6cfc05a388b2dc180  ai_camera_hub_boot.bin
-71f231d7914efe0055db4e222a3ed47c2aaf1e2864e4123f77b2b472c31badc3  data.yaffs2
+55663af62c9d28fddc976e31fc06951477a8071a69f3abe6ec2b1ae000ca412d  ai_camera_hub_boot.bin
+c049763351d30d18e9d6644a9bba145b7a6f0e6b003d788870a67a367965b8e3  data.yaffs2
 ```
 
 ## `/data` 资源
@@ -194,7 +194,7 @@ voice <text...>
 
 `gesture config` 查看当前触发参数；`gesture set` 可在不重新编译的情况下调整
 确认次数（1..5）、累积窗口（100..3000ms）和冷却时间（0..10000ms）。默认值为
-2 次确认、500ms 累积窗口、1500ms 冷却。
+1 次确认、100ms 累积窗口、0ms 冷却（最快响应档）。
 
 `cam status` 的 `frames` 持续增长，才表示主机已经真正开始接收视频；
 `PREVIEW` 模式下 `frames` 只表示 JPEG 编码帧数，不代表主机收到视频。

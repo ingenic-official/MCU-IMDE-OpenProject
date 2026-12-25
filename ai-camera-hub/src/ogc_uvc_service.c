@@ -4,6 +4,7 @@
  */
 #include "ogc_uvc_service.h"
 
+#include "ogc_fast_mem.h"
 #include "ogc_gesture_service.h"
 
 #include <stdint.h>
@@ -31,6 +32,7 @@
 #include "usb/gadget_uvc.h"
 #include "usb/usb.h"
 #include "usb/usb_errno_compat.h"
+#include "v1_cpu.h"
 
 #define UVC_SENSOR_WIDTH 640U
 #define UVC_SENSOR_HEIGHT 480U
@@ -160,19 +162,60 @@ static void ogc_uvc_blit_mirrored(const ogc_uvc_slot_t *slot,
 static void ogc_uvc_mirror_row(uint8_t *dst, const uint8_t *src,
                                uint32_t width)
 {
-    const uint32_t *src_words = (const uint32_t *)src;
-    uint32_t *dst_words = (uint32_t *)dst;
-    uint32_t words = width / 4U;
-    uint32_t x;
+    const ogc_u32_alias_t *src_words = (const ogc_u32_alias_t *)src;
+    ogc_u32_alias_t *dst_words = (ogc_u32_alias_t *)dst;
+    uint32_t words = width >> 2U;
+    uint32_t i;
 
-    for (x = 0U; x < words; x++) {
-        uint32_t value = src_words[words - 1U - x];
+    if (((width & 3U) != 0U) ||
+        ((((uintptr_t)src | (uintptr_t)dst) & 3U) != 0U)) {
+        uint32_t y;
 
-        value = ((value & 0x000000FFU) << 24) |
-                ((value & 0x0000FF00U) << 8) |
-                ((value & 0x00FF0000U) >> 8) |
-                ((value & 0xFF000000U) >> 24);
-        dst_words[x] = value;
+        for (y = 0U; y < width; y++) {
+            dst[y] = src[width - 1U - y];
+        }
+        return;
+    }
+
+    i = 0U;
+    while (i < (words & ~3U)) {
+        uint32_t v0 = src_words[words - 1U - i];
+        uint32_t v1 = src_words[words - 2U - i];
+        uint32_t v2 = src_words[words - 3U - i];
+        uint32_t v3 = src_words[words - 4U - i];
+
+        v0 = ((v0 & 0x000000FFU) << 24) |
+             ((v0 & 0x0000FF00U) << 8) |
+             ((v0 & 0x00FF0000U) >> 8) |
+             ((v0 & 0xFF000000U) >> 24);
+        v1 = ((v1 & 0x000000FFU) << 24) |
+             ((v1 & 0x0000FF00U) << 8) |
+             ((v1 & 0x00FF0000U) >> 8) |
+             ((v1 & 0xFF000000U) >> 24);
+        v2 = ((v2 & 0x000000FFU) << 24) |
+             ((v2 & 0x0000FF00U) << 8) |
+             ((v2 & 0x00FF0000U) >> 8) |
+             ((v2 & 0xFF000000U) >> 24);
+        v3 = ((v3 & 0x000000FFU) << 24) |
+             ((v3 & 0x0000FF00U) << 8) |
+             ((v3 & 0x00FF0000U) >> 8) |
+             ((v3 & 0xFF000000U) >> 24);
+        dst_words[0] = v0;
+        dst_words[1] = v1;
+        dst_words[2] = v2;
+        dst_words[3] = v3;
+        dst_words += 4U;
+        i += 4U;
+    }
+    while (i < words) {
+        uint32_t v = src_words[words - 1U - i];
+
+        v = ((v & 0x000000FFU) << 24) |
+            ((v & 0x0000FF00U) << 8) |
+            ((v & 0x00FF0000U) >> 8) |
+            ((v & 0xFF000000U) >> 24);
+        *dst_words++ = v;
+        i++;
     }
 }
 
@@ -376,6 +419,7 @@ static int ogc_uvc_frame_cb(const im_vf_frame_t *frame, void *user_data)
     im_vf_frame_type_t expected_type;
     bool submit_gesture = false;
 
+    (void)arch_enable_ingenic_aie_vector();
     if ((slot == NULL) || (frame == NULL) ||
         (frame->image.vaddr[0] == NULL) ||
         (frame->image.vaddr[1] == NULL)) {
@@ -470,8 +514,8 @@ static void ogc_uvc_fill_black_canvas(void)
     uint32_t y_size = s_output_width * s_output_height;
     uint32_t uv_size = y_size / 2U;
 
-    memset(s_canvas, 16, y_size);
-    memset(s_canvas + y_size, 128, uv_size);
+    ogc_fast_fill(s_canvas, 16U, y_size);
+    ogc_fast_fill(s_canvas + y_size, 128U, uv_size);
 }
 
 static void ogc_uvc_fill_graph_cfg(im_vf_graph_cfg_t *cfg)
@@ -675,24 +719,26 @@ static void ogc_uvc_blit_image(const ogc_uvc_slot_t *slot,
     src_width = slot->i2d_rotated ? UVC_CIM1_WIDTH : UVC_SENSOR_WIDTH;
     src_height = slot->i2d_rotated ? UVC_CIM1_HEIGHT : UVC_SENSOR_HEIGHT;
 
-    for (y = 0U; y < src_height; y++) {
-        const uint8_t *src_y =
-            source + ((uint64_t)y * image->stride[0]);
+    {
+        uint32_t stride_y = image->stride[0];
+        uint32_t stride_uv = image->stride[1];
+        uint32_t y_plane_bytes = s_output_width * s_output_height;
         uint8_t *dst_y = s_canvas +
-            ((uint64_t)(slot->dst_y + y) * s_output_width) +
-            slot->dst_x;
+            (slot->dst_y * s_output_width) + slot->dst_x;
+        uint8_t *dst_uv = s_canvas + y_plane_bytes +
+            ((slot->dst_y >> 1U) * s_output_width) + slot->dst_x;
+        uint32_t rows_uv = src_height >> 1U;
 
-        memcpy(dst_y, src_y, src_width);
-    }
-    for (y = 0U; y < (src_height / 2U); y++) {
-        const uint8_t *src_uv =
-            source_uv + ((uint64_t)y * image->stride[1]);
-        uint8_t *dst_uv = s_canvas +
-            (s_output_width * s_output_height) +
-            ((uint64_t)((slot->dst_y / 2U) + y) *
-             s_output_width) + slot->dst_x;
-
-        memcpy(dst_uv, src_uv, src_width);
+        for (y = 0U; y < src_height; y++) {
+            ogc_fast_copy(dst_y, source, src_width);
+            source += stride_y;
+            dst_y += s_output_width;
+        }
+        for (y = 0U; y < rows_uv; y++) {
+            ogc_fast_copy(dst_uv, source_uv, src_width);
+            source_uv += stride_uv;
+            dst_uv += s_output_width;
+        }
     }
 }
 
@@ -709,23 +755,26 @@ static void ogc_uvc_blit_mirrored(const ogc_uvc_slot_t *slot,
     }
     source = image->vaddr[0];
     source_uv = image->vaddr[1];
-    for (y = 0U; y < UVC_SENSOR_HEIGHT; y++) {
-        const uint8_t *src_row =
-            source + ((uint64_t)y * image->stride[0]);
+    {
+        uint32_t stride_y = image->stride[0];
+        uint32_t stride_uv = image->stride[1];
+        uint32_t y_plane_bytes = s_output_width * s_output_height;
         uint8_t *dst_row = s_canvas +
-            ((uint64_t)(slot->dst_y + y) * s_output_width) + slot->dst_x;
+            (slot->dst_y * s_output_width) + slot->dst_x;
+        uint8_t *dst_uv = s_canvas + y_plane_bytes +
+            ((slot->dst_y >> 1U) * s_output_width) + slot->dst_x;
+        uint32_t rows_uv = UVC_SENSOR_HEIGHT >> 1U;
 
-        ogc_uvc_mirror_row(dst_row, src_row, UVC_SENSOR_WIDTH);
-    }
-    for (y = 0U; y < (UVC_SENSOR_HEIGHT / 2U); y++) {
-        const uint8_t *src_uv =
-            source_uv + ((uint64_t)y * image->stride[1]);
-        uint8_t *dst_uv = s_canvas +
-            (s_output_width * s_output_height) +
-            ((uint64_t)((slot->dst_y / 2U) + y) * s_output_width) +
-            slot->dst_x;
-
-        ogc_uvc_mirror_row(dst_uv, src_uv, UVC_SENSOR_WIDTH);
+        for (y = 0U; y < UVC_SENSOR_HEIGHT; y++) {
+            ogc_uvc_mirror_row(dst_row, source, UVC_SENSOR_WIDTH);
+            source += stride_y;
+            dst_row += s_output_width;
+        }
+        for (y = 0U; y < rows_uv; y++) {
+            ogc_uvc_mirror_row(dst_uv, source_uv, UVC_SENSOR_WIDTH);
+            source_uv += stride_uv;
+            dst_uv += s_output_width;
+        }
     }
 }
 
@@ -842,14 +891,14 @@ static const ogc_uvc_fps_glyph_t s_uvc_fps_colon = {
 static void ogc_uvc_update_fps(void)
 {
     uint64_t now_us = (uint64_t)sys_time_get_us();
-    uint64_t elapsed_us;
+    uint32_t elapsed_us;
 
     if (s_fps_window_start_us == 0U) {
         s_fps_window_start_us = now_us;
         s_fps_window_frames = 0U;
         return;
     }
-    elapsed_us = now_us - s_fps_window_start_us;
+    elapsed_us = (uint32_t)now_us - (uint32_t)s_fps_window_start_us;
     if (elapsed_us > (UVC_FPS_WINDOW_US * 2U)) {
         s_fps_window_start_us = now_us;
         s_fps_window_frames = 0U;
@@ -858,9 +907,8 @@ static void ogc_uvc_update_fps(void)
     }
     s_fps_window_frames++;
     if (elapsed_us >= UVC_FPS_WINDOW_US) {
-        s_fps_value = (uint32_t)(((uint64_t)s_fps_window_frames *
-                                  UVC_US_PER_SECOND + elapsed_us / 2U) /
-                                 elapsed_us);
+        uint32_t scaled = s_fps_window_frames * UVC_US_PER_SECOND;
+        s_fps_value = (scaled + (elapsed_us >> 1U)) / elapsed_us;
         s_fps_window_start_us = now_us;
         s_fps_window_frames = 0U;
     }
@@ -892,11 +940,11 @@ static void ogc_uvc_draw_fps_glyph(const ogc_uvc_fps_glyph_t *glyph,
                 uint32_t uv_dst_y = dst_y / 2U;
                 uint32_t uv_dst_x = dst_x & ~1U;
 
-                *(uint32_t *)(s_canvas + (dst_y * s_output_width) + dst_x) =
-                    color_word;
-                *(uint32_t *)(s_canvas +
+                *(ogc_u32_alias_t *)(s_canvas +
+                    (dst_y * s_output_width) + dst_x) = color_word;
+                *(ogc_u32_alias_t *)(s_canvas +
                     ((dst_y + 1U) * s_output_width) + dst_x) = color_word;
-                *(uint32_t *)(s_canvas +
+                *(ogc_u32_alias_t *)(s_canvas +
                     (s_output_width * s_output_height) +
                     (uv_dst_y * s_output_width) + uv_dst_x) = uv_color_word;
             }
@@ -1043,6 +1091,7 @@ static void ogc_uvc_worker(void *arg)
     bool stream_was_on = false;
 
     (void)arg;
+    (void)arch_enable_ingenic_aie_vector();
     s_state = UVC_STATE_STARTING;
     s_error = IM_OK;
     s_frames = 0U;
