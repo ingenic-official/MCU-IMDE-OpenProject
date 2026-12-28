@@ -1,5 +1,7 @@
 # AI Camera Hub
 
+[简体中文](README.md) | [English](README.en.md)
+
 G32S103 EVB 上的双摄像头 USB AI 相机。固件同时运行人物/手势识别和离线
 TTS，通过 UVC 把带检测框的 MJPEG 画面发送给电脑。
 
